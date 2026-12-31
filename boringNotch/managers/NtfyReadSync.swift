@@ -12,6 +12,13 @@ final class NtfyReadSync: ObservableObject {
         self.viewModel = viewModel
     }
 
+    func accountValidated() {
+        for topic in Array(paused.keys) {
+            failures.removeValue(forKey: topic)
+        }
+        paused.removeAll()
+    }
+
     func resetSession() {
         for topic in Array(tasks.keys) { cancel(for: topic) }
         paused.removeAll()
@@ -54,7 +61,7 @@ final class NtfyReadSync: ObservableObject {
                         return
                     case NtfyError.unauthorized:
                         paused[topic] = .denied
-                        failures[topic] = String(localized: "Check publish permissions and reconnect the account")
+                        failures[topic] = String(localized: "Check publish permissions and refresh topics")
                         return
                     case NtfyHTTPClient.ReadFailure.retryAfter(let delay):
                         failures[topic] = String(localized: "Waiting for the server to allow another request")

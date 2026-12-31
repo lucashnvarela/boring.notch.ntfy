@@ -15,7 +15,7 @@ import SwiftUI
 final class NtfyManager: ObservableObject {
     enum AuthenticationState: Equatable {
         case unauthorized
-        case authenticated
+        case authenticated(username: String?)
         case failed(String)
     }
 
@@ -33,13 +33,15 @@ final class NtfyManager: ObservableObject {
     private let notifications = NtfyNotifications()
     private let workspace = NSWorkspace.shared
     private let networkMonitor = NWPathMonitor()
-    private var sleeping = false
+    @Published private var sleeping = false
     @Published private(set) var accountKey: String?
     private var canConnect: Bool {
         Defaults[.boringNtfy] && !sleeping && networkStatus == .satisfied
     }
 
-    private var sessionAuthTask: Task<Void, Never>?
+    @Published private var sessionAuthTask: Task<Void, Never>?
+    var isRefreshing: Bool { sessionAuthTask != nil }
+    var isOffline: Bool { sleeping || (networkStatus != nil && networkStatus != .satisfied) }
     private var httpClient: NtfyHTTPClient?
     private struct TopicConnection {
         let generation = UUID()
@@ -103,18 +105,64 @@ final class NtfyManager: ObservableObject {
         networkMonitor.start(queue: DispatchQueue.main)
     }
 
-    func restartSession() {
+    func saveAndConnect(server: String, auth: NtfyAuthConfig) async throws {
+        let config = try NtfyCredentials.configuration(server: server, auth: auth)
+        let client = NtfyHTTPClient(configuration: config)
+        let account = try await client.fetchAccount()
+        try Task.checkCancellation()
+        guard canConnect else { throw URLError(.notConnectedToInternet) }
+
+        // Do not change the active account until validation and the Keychain write succeed.
+        try NtfyCredentials.save(config)
         suspendConnections()
+        resetAccount()
+        sessionAuthTask = Task { [weak self] in
+            guard let self else { return }
+            await activate(client: client, account: account)
+            if !Task.isCancelled { sessionAuthTask = nil }
+        }
+    }
+
+    func refreshTopics() {
+        guard canConnect, !isRefreshing, !Defaults[.ntfyServerURL].isEmpty else { return }
+        sessionAuthTask = Task { [weak self] in await self?.loadSubscriptions(manual: true) }
+    }
+
+    private func resetAccount() {
+        for topic in Array(connections.keys) { disconnect(from: topic) }
         notifications.cancel()
         viewModel.unsubscribeAll()
         httpClient = nil
         historyFailures.removeAll()
         accountKey = nil
         authState = nil
+    }
+
+    private func activate(client: NtfyHTTPClient, account: NtfyAccount) async {
+        guard !Task.isCancelled, canConnect else { return }
+        let key = client.urlBuilder.configuration.origin + "/" + account.username
+        let enabled = Set(Defaults[.ntfyEnabledTopics][key] ?? [])
+        let subscriptions = account.subscriptions ?? []
+        if accountKey == key {
+            let current = Set(subscriptions.map(\.id))
+            for topic in viewModel.topics where !current.contains(topic.id) {
+                disconnect(from: topic.id)
+                notifications.discard(topic.id)
+                historyFailures.removeValue(forKey: topic.id)
+            }
+            viewModel.updateSubscriptions(subscriptions, enabled: enabled)
+        } else {
+            if httpClient != nil { resetAccount() }
+            await viewModel.restore(account: key, subscriptions: subscriptions, enabled: enabled)
+            guard !Task.isCancelled, canConnect else { return }
+        }
+        httpClient = client
+        authState = .authenticated(username: client.urlBuilder.configuration.auth == .none ? nil : account.username)
+        accountKey = key
         resumeConnections()
     }
 
-    private func loadSubscriptions() async {
+    private func loadSubscriptions(manual: Bool = false) async {
         defer { if !Task.isCancelled { sessionAuthTask = nil } }
         var delay = 1
         while canConnect && !Task.isCancelled {
@@ -123,16 +171,7 @@ final class NtfyManager: ObservableObject {
                 let config = try NtfyCredentials.load(server: server)
                 let client = NtfyHTTPClient(configuration: config)
                 let account = try await client.fetchAccount()
-                guard !Task.isCancelled, canConnect else { return }
-
-                let key = config.origin + "/" + account.username
-                let enabled = Set(Defaults[.ntfyEnabledTopics][key] ?? [])
-                await viewModel.restore(account: key, subscriptions: account.subscriptions ?? [], enabled: enabled)
-                guard !Task.isCancelled, canConnect else { return }
-                httpClient = client
-                authState = .authenticated
-                accountKey = key
-                resumeConnections()
+                await activate(client: client, account: account)
                 return
             } catch NtfyError.unauthorized {
                 if !Task.isCancelled { authState = .unauthorized }
@@ -140,7 +179,7 @@ final class NtfyManager: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 authState = .failed(NtfyError.describe(error))
-                guard Self.retryable(error) else { return }
+                guard !manual, Self.retryable(error) else { return }
                 await Self.waitBeforeRetry(delay)
                 delay = min(delay * 2, 60)
             }

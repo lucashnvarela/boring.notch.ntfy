@@ -72,8 +72,11 @@ enum NtfyCredentials {
         return try NtfyServerConfiguration(origin: origin, auth: auth)
     }
 
-    static func save(server: String, auth: NtfyAuthConfig) throws {
-        let config = try NtfyServerConfiguration(origin: canonicalServer(server), auth: auth)
+    static func configuration(server: String, auth: NtfyAuthConfig) throws -> NtfyServerConfiguration {
+        try NtfyServerConfiguration(origin: canonicalServer(server), auth: auth)
+    }
+
+    static func save(_ config: NtfyServerConfiguration) throws {
         try retireLegacySecrets()
         try write(try JSONEncoder().encode(config.auth), account: config.origin)
         Defaults[.ntfyServerURL] = config.origin

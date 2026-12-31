@@ -16,6 +16,14 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     private var lastEventTime: Date?
     private var sequenceTimes: [String: Date] = [:]
     private var recentEventIDs: [String] = []
+    private var clearBoundary: ClearBoundary?
+
+    // ntfy timestamps have second precision. Allow new messages from the same
+    // second while rejecting replays even after the rolling ID cache expires.
+    struct ClearBoundary: Codable, Equatable, Sendable {
+        let time: Date
+        let ids: Set<String>
+    }
 
     enum CodingKeys: String, CodingKey {
         case name = "topic"
@@ -44,6 +52,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         let sequenceTimes: [String: Date]
         let recentEventIDs: [String]
         let retrySince: String?
+        let clearBoundary: ClearBoundary?
     }
 
     var retrySince: String?
@@ -51,7 +60,8 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     var snapshot: Snapshot {
         Snapshot(messages: messages, readIDs: Set(messages.filter(\.isRead).map(\.id)),
                  lastEventID: lastEventID, lastEventTime: lastEventTime,
-                 sequenceTimes: sequenceTimes, recentEventIDs: recentEventIDs, retrySince: retrySince)
+                 sequenceTimes: sequenceTimes, recentEventIDs: recentEventIDs, retrySince: retrySince,
+                 clearBoundary: clearBoundary)
     }
 
     mutating func restore(_ snapshot: Snapshot) {
@@ -64,6 +74,21 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         sequenceTimes = snapshot.sequenceTimes
         recentEventIDs = Array(snapshot.recentEventIDs.suffix(512))
         retrySince = snapshot.retrySince
+        clearBoundary = snapshot.clearBoundary
+    }
+
+    mutating func clearHistory() {
+        guard !messages.isEmpty else { return }
+        if let time = lastEventTime {
+            var ids = Set(messages.filter { $0.time == time }.map(\.id))
+            if let previous = clearBoundary, previous.time == time {
+                ids.formUnion(previous.ids)
+            }
+            clearBoundary = ClearBoundary(time: time, ids: ids)
+        }
+        // Read IDs are derived from messages. Keep the event cursor and replay metadata.
+        messages.removeAll()
+        retrySince = nil
     }
 
     var unreadCount: Int {
@@ -78,6 +103,10 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         case .message, .message_clear, .message_delete:
             break
         default:
+            return false
+        }
+        if let boundary = clearBoundary, event.event == .message,
+           event.time < boundary.time || boundary.ids.contains(event.id) {
             return false
         }
         guard !recentEventIDs.contains(event.id),

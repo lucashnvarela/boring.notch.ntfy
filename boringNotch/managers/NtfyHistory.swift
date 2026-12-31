@@ -23,8 +23,8 @@ final class NtfyHistory: ObservableObject {
         try await storage.load(account: account)
     }
 
-    func save(account: String, topics: [String: NtfyTopic.Snapshot]) {
-        storage.save(account: account, topics: topics)
+    func save(account: String, topics: [String: NtfyTopic.Snapshot], immediately: Bool) {
+        storage.save(account: account, topics: topics, immediately: immediately)
     }
 
     private struct Archive: Codable {
@@ -73,9 +73,13 @@ final class NtfyHistory: ObservableObject {
             if let terminationObserver { NotificationCenter.default.removeObserver(terminationObserver) }
         }
 
-        func save(account: String, topics: [String: NtfyTopic.Snapshot]) {
+        func save(account: String, topics: [String: NtfyTopic.Snapshot], immediately: Bool) {
             queue.async { [self] in
                 pending[account] = topics
+                if immediately {
+                    flush(account: account)
+                    return
+                }
                 guard scheduled == nil else { return }
                 let work = DispatchWorkItem { [weak self] in self?.flushPending() }
                 scheduled = work
@@ -107,16 +111,18 @@ final class NtfyHistory: ObservableObject {
         private func flushPending() {
             scheduled?.cancel()
             scheduled = nil
-            for account in Array(pending.keys) {
-                guard let topics = pending[account] else { continue }
-                do {
-                    try write(account: account, topics: topics)
-                    pending.removeValue(forKey: account)
-                    report(account, nil)
-                } catch {
-                    // Retain the newest snapshot for the next save, load or termination.
-                    report(account, error.localizedDescription)
-                }
+            for account in Array(pending.keys) { flush(account: account) }
+        }
+
+        private func flush(account: String) {
+            guard let topics = pending[account] else { return }
+            do {
+                try write(account: account, topics: topics)
+                pending.removeValue(forKey: account)
+                report(account, nil)
+            } catch {
+                // Retain the newest snapshot for the next save, load or termination.
+                report(account, error.localizedDescription)
             }
         }
 

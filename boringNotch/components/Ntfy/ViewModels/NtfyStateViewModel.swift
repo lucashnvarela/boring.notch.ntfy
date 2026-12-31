@@ -17,7 +17,9 @@ final class NtfyStateViewModel: ObservableObject {
 
     private init() {}
 
-    private var historyAccount: String?
+    @Published private(set) var historyAccount: String?
+    // Do not lose other topics when saving a partial subscription list.
+    private var inactiveHistory: [String: NtfyTopic.Snapshot] = [:]
 
     func restore(account: String, subscriptions: [NtfyTopic], enabled: Set<String>) async {
         // A locked Keychain or unreadable archive must not block live delivery or
@@ -33,16 +35,25 @@ final class NtfyStateViewModel: ObservableObject {
             if let snapshot = saved?[topic.id] { topic.restore(snapshot) }
             return topic
         }
+        inactiveHistory = saved?.filter { !seen.contains($0.key) } ?? [:]
     }
 
-    private func persist() {
+    private func persist(immediately: Bool = false) {
         guard let historyAccount else { return }
-        let snapshots = Dictionary(uniqueKeysWithValues: topics.map { ($0.id, $0.snapshot) })
-        NtfyHistory.shared.save(account: historyAccount, topics: snapshots)
+        var snapshots = inactiveHistory
+        for topic in topics { snapshots[topic.id] = topic.snapshot }
+        NtfyHistory.shared.save(account: historyAccount, topics: snapshots, immediately: immediately)
+    }
+
+    func clearHistory(for topic: String) {
+        guard let index = topics.firstIndex(where: { $0.id == topic }) else { return }
+        topics[index].clearHistory()
+        persist(immediately: true)
     }
 
     func unsubscribeAll() {
         historyAccount = nil
+        inactiveHistory.removeAll()
         topics.removeAll()
     }
 

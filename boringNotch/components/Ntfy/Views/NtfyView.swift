@@ -5,6 +5,7 @@
 //  Created by Lucas Varela on 26/04/2026.
 //
 
+import AppKit
 import Defaults
 import SwiftUI
 
@@ -118,6 +119,9 @@ private struct NtfyTopicsSidebar: View {
                     )
                     .onTapGesture {
                         onSelect(topic)
+                    }
+                    .contextMenu {
+                        NtfyClearHistoryButton(topic: topic.id)
                     }
                 }
             }
@@ -288,5 +292,33 @@ private struct NtfyMessageDetail: View {
             }
         }
         .scrollIndicators(.never)
+    }
+}
+
+struct NtfyClearHistoryButton: View {
+    let topic: String
+    @ObservedObject private var model = NtfyStateViewModel.shared
+
+    var body: some View {
+        Button(role: .destructive, action: confirm) {
+            Label("Clear topic history", systemImage: "trash")
+        }
+        .disabled(model.historyAccount == nil || model.messages(from: topic).isEmpty)
+    }
+
+    private func confirm() {
+        guard let account = model.historyAccount else { return }
+        let interaction = SharingStateManager.shared
+        interaction.beginInteraction()
+        defer { interaction.endInteraction() }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = String(localized: "Clear history for “\(topic)”?")
+        alert.informativeText = String(localized: "This permanently removes messages for this topic from this Mac. Messages on the server and other devices are unaffected.")
+        alert.addButton(withTitle: String(localized: "Cancel"))
+        alert.addButton(withTitle: String(localized: "Clear history")).hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        NtfyManager.shared.clearHistory(for: topic, account: account)
     }
 }

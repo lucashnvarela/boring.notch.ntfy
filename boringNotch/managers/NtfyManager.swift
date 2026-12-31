@@ -121,15 +121,14 @@ final class NtfyManager: ObservableObject {
         while canConnect && !Task.isCancelled {
             do {
                 let server = Defaults[.ntfyServerURL]
-                let auth = try NtfyCredentials.load(server: server)
-                let origin = try NtfyCredentials.canonicalServer(server)
-                let client = NtfyHTTPClient(baseURL: origin, auth: auth)
+                let config = try NtfyCredentials.load(server: server)
+                let client = NtfyHTTPClient(configuration: config)
                 let account = try await client.fetchAccount()
                 guard !Task.isCancelled, canConnect else { return }
 
                 httpClient = client
                 authState = .authenticated
-                let key = origin + "/" + account.username
+                let key = config.origin + "/" + account.username
                 accountKey = key
                 let enabled = Set(Defaults[.ntfyEnabledTopics][key] ?? [])
                 for var topic in account.subscriptions ?? [] {
@@ -226,7 +225,7 @@ final class NtfyManager: ObservableObject {
                 viewModel.updateConnectionState(.connecting, for: topic)
                 do {
                     let request = try httpClient.urlBuilder.webSocketRequest(topic: topic)
-                    let client = NtfyWebSocketClient(session: httpClient.sharedSession)
+                    let client = NtfyWebSocketClient(session: httpClient.session)
                     try await client.run(request: request) { [weak self] in
                         await self?.didOpen(topic, generation: generation)
                     } onMessage: { [weak self] data in

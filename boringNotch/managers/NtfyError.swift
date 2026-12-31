@@ -12,7 +12,6 @@ enum NtfyError: Error, LocalizedError, Sendable {
     case invalidResponse
     case httpError(Int)
     case unauthorized
-    case networkUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -24,8 +23,6 @@ enum NtfyError: Error, LocalizedError, Sendable {
             return "HTTP error: \(code)"
         case .unauthorized:
             return "Authentication required"
-        case .networkUnavailable:
-            return "Could not connect to the server."
         }
     }
 }

@@ -31,11 +31,6 @@ final class NtfyStateViewModel: ObservableObject {
         topics[idx].connectionState = newState
     }
     
-    func connectionState(from topic: String) -> NtfyConnectionState? {
-        guard let idx = topics.firstIndex(where: { $0.id == topic }) else { return nil }
-        return topics[idx].connectionState
-    }
-
     var connectedCount: Int {
         topics.filter({ $0.connectionState == .connected }).count
     }
@@ -67,10 +62,6 @@ final class NtfyStateViewModel: ObservableObject {
     func markRead(_ message: NtfyMessage) {
         guard let idx = topics.firstIndex(where: { $0.id == message.topic }) else { return }
         topics[idx].markRead(message)
-    }
-
-    var latestMessage: NtfyMessage? {
-        topics.flatMap(\.messages).max(by: { $0.time < $1.time })
     }
 
     func messages(from topic: String?) -> [NtfyMessage] {

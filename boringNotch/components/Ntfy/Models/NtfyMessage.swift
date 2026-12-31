@@ -73,6 +73,7 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     let click: String?
     let actions: [NtfyAction]
     var isRead: Bool
+    var pendingReadSync = false
 
     var sequenceKey: String { sequenceID ?? id }
 

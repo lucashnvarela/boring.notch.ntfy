@@ -47,6 +47,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         let messages: [NtfyMessage]
         // Keep local read flags separate from publisher-controlled wire fields.
         let readIDs: Set<String>?
+        var pendingReadIDs: Set<String>? = nil
         let lastEventID: String?
         let lastEventTime: Date?
         let sequenceTimes: [String: Date]
@@ -74,6 +75,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
 
     var snapshot: Snapshot {
         Snapshot(messages: messages, readIDs: Set(messages.filter(\.isRead).map(\.id)),
+                 pendingReadIDs: Set(messages.filter(\.pendingReadSync).map(\.id)),
                  lastEventID: lastEventID, lastEventTime: lastEventTime,
                  sequenceTimes: sequenceTimes, recentEventIDs: recentEventIDs, retrySince: retrySince,
                  clearBoundary: clearBoundary)
@@ -83,7 +85,11 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         let topic = name
         messages = Array(snapshot.messages.lazy.filter { $0.topic == topic }.prefix(50))
         let read = snapshot.readIDs ?? []
-        for i in messages.indices { messages[i].isRead = read.contains(messages[i].id) }
+        let pending = snapshot.pendingReadIDs ?? []
+        for i in messages.indices {
+            messages[i].isRead = read.contains(messages[i].id)
+            messages[i].pendingReadSync = messages[i].isRead && pending.contains(messages[i].id)
+        }
         lastEventID = snapshot.lastEventID
         lastEventTime = snapshot.lastEventTime
         sequenceTimes = snapshot.sequenceTimes
@@ -144,6 +150,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         case .message_clear:
             for index in messages.indices where messages[index].sequenceKey == event.sequenceKey {
                 messages[index].isRead = true
+                messages[index].pendingReadSync = false
             }
         case .message_delete:
             messages.removeAll { $0.sequenceKey == event.sequenceKey }
@@ -156,6 +163,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     mutating func markRead(_ message: NtfyMessage) -> Bool {
         guard let idx = messages.firstIndex(where: { $0.id == message.id }), !messages[idx].isRead else { return false }
         messages[idx].isRead = true
+        messages[idx].pendingReadSync = true
         return true
     }
 }

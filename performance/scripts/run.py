@@ -101,6 +101,7 @@ def run(name, trace, duration):
     out = ROOT/'results'/(now.strftime('%Y%m%dT%H%M%S.%fZ-')+name)
     out.mkdir(parents=True)
     metadata = dict(s, scenario=name, duration_s=seconds, build='Release', timestamp=now.isoformat(),
+                    instrumented='cached-trigger-v2',
                     revision=(TARGET/'revision').read_text().strip(), trace=trace,
                     hardware=command('sysctl','-n','hw.model'), macos=platform.mac_ver()[0],
                     processor=command('sysctl','-n','machdep.cpu.brand_string'),

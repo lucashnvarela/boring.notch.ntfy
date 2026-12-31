@@ -55,7 +55,7 @@ patch(manager, '        let inserted = viewModel.apply(message)', '''
         if inserted || message.event == .message_clear {
             print("BENCH event", message.id, Date().timeIntervalSince1970, inserted ? "message" : "clear")
             fflush(stdout)
-            if let count = Int(ProcessInfo.processInfo.environment["BENCH_READ_AFTER"] ?? ""), inserted {
+            if let count = benchmarkReadAfter, inserted {
                 benchmarkCount += 1
                 if benchmarkCount == count { markAllRead(in: nil) }
             }
@@ -89,6 +89,7 @@ patch(manager, '    private var benchmarkCount = 0', """
         return NtfyRetryPolicy.retryable(error)
     }
 
+    private let benchmarkReadAfter = Int(ProcessInfo.processInfo.environment["BENCH_READ_AFTER"] ?? "")
     private var benchmarkCount = 0""")
 # Only the disposable credential provider supplies the one-time token.
 credentials = app / 'managers/NtfyCredentials.swift'

@@ -40,28 +40,17 @@ final class NtfyStateViewModel: ObservableObject {
         topics.filter({ $0.connectionState == .connected }).count
     }
 
-    @discardableResult
-    func commitBatch(_ messages: [NtfyMessage]) -> Bool {
-        var inserted: [NtfyMessage] = []
-        for message in messages {
-            guard let idx = topics.firstIndex(where: { $0.id == message.topic }) else { continue }
-            if topics[idx].apply(message) { inserted.append(message) }
-        }
-        // Later events in the same batch can replace, clear or delete a notification.
-        messagesBatch = inserted.filter { candidate in
-            topics.first(where: { $0.id == candidate.topic })?.messages.contains {
-                $0.id == candidate.id && !$0.isRead
-            } == true
-        }
-        return !(messagesBatch?.isEmpty ?? true)
+    func apply(_ message: NtfyMessage) -> Bool {
+        guard let index = topics.firstIndex(where: { $0.id == message.topic }) else { return false }
+        return topics[index].apply(message)
     }
 
     func lastEventID(for topic: String) -> String? {
         topics.first(where: { $0.id == topic })?.lastEventID
     }
 
-    func resetBatch() {
-        messagesBatch = nil
+    func present(_ messages: [NtfyMessage]?) {
+        messagesBatch = messages
     }
     
     var sneakPeekContent: (label: String, priority: NtfyMessagePriority)? {

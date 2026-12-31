@@ -24,12 +24,14 @@ struct TabSelectionView: View {
     @Default(.boringShelf) var boringShelf
     @Default(.boringNtfy) var boringNtfy
 
-    private var showNtfy: Bool { boringNtfy && (coordinator.alwaysShowTabs || ntfyModel.unreadCountAll > 0) }
+    private var showNtfy: Bool {
+        boringNtfy && (coordinator.alwaysShowTabs || coordinator.currentView == .ntfy || ntfyModel.unreadCountAll > 0)
+    }
     private var showShelf: Bool { boringShelf && (coordinator.alwaysShowTabs || !shelfModel.isEmpty) }
 
     private var tabs: [TabModel] {
         [
-            TabModel(label: "Home", icon: "house.fill", view: .home, isVisible: showNtfy || showShelf),
+            TabModel(label: "Home", icon: "house.fill", view: .home, isVisible: showNtfy || showShelf || coordinator.currentView != .home),
             TabModel(label: "Ntfy", icon: "text.bubble.fill", view: .ntfy, isVisible: showNtfy),
             TabModel(label: "Shelf", icon: "tray.fill", view: .shelf, isVisible: showShelf)
         ]

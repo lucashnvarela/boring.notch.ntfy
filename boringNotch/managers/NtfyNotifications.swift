@@ -1,0 +1,75 @@
+import Combine
+import Defaults
+import Foundation
+
+/// Presentation can wait for the notch without delaying history or live message updates.
+@MainActor
+final class NtfyNotifications {
+    private let viewModel = NtfyStateViewModel.shared
+    private let coordinator = BoringViewCoordinator.shared
+    private var order: [String] = []
+    private var pending: [String: Set<String>] = [:]
+    private var worker: Task<Void, Never>?
+    private var showingTopic: String?
+
+    func enqueue(_ message: NtfyMessage) {
+        guard Defaults[.ntfyEnableSneakPeek] else { return }
+        let topic = message.topic
+        if pending[topic] == nil { order.append(topic) }
+        // Keep only IDs that still exist in the topic's bounded history.
+        var ids = pending[topic] ?? []
+        ids.formIntersection(viewModel.messages(from: topic).map(\.id))
+        ids.insert(message.id)
+        pending[topic] = ids
+        guard worker == nil else { return }
+        worker = Task { [weak self] in await self?.drain() }
+    }
+
+    func discard(_ topic: String) {
+        pending.removeValue(forKey: topic)
+        order.removeAll { $0 == topic }
+        if showingTopic == topic { dismiss() }
+    }
+
+    func cancel() {
+        worker?.cancel()
+        worker = nil
+        pending.removeAll()
+        order.removeAll()
+        dismiss()
+    }
+
+    private func dismiss() {
+        if showingTopic != nil, coordinator.sneakPeek.type == .ntfy {
+            coordinator.toggleSneakPeek(status: false, type: .ntfy)
+        }
+        showingTopic = nil
+        viewModel.present(nil)
+    }
+
+    private func drain() async {
+        defer { if !Task.isCancelled { worker = nil } }
+        while !order.isEmpty {
+            // Fixed window from the first arrival. Later arrivals cannot reset the timer.
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            for await peek in coordinator.$sneakPeek.values {
+                if !peek.show { break }
+            }
+            guard !Task.isCancelled, !order.isEmpty else { return }
+            let topic = order.removeFirst()
+            guard let ids = pending.removeValue(forKey: topic),
+                  Defaults[.boringNtfy], Defaults[.ntfyEnableSneakPeek] else { continue }
+            let unread = viewModel.messages(from: topic).filter { ids.contains($0.id) && !$0.isRead }
+            guard !unread.isEmpty else { continue }
+
+            showingTopic = topic
+            viewModel.present(unread)
+            AudioPlayer().play(fileName: "ding", fileExtension: "mp3")
+            coordinator.toggleSneakPeek(status: true, type: .ntfy, duration: 3)
+            // The coordinator schedules presentation on the main actor and owns the hide timer.
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard !Task.isCancelled else { return }
+            dismiss()
+        }
+    }
+}

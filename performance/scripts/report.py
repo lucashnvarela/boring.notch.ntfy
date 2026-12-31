@@ -39,6 +39,7 @@ LIMITATIONS = [
     'Recovery experiments retry ENOTCONN only in the temporary profiling build. Unmodified recovery sessions use the application policy.',
     'The local server, workload generator, instrumentation and other applications share host resources. Measurements do not isolate whole-device energy cost.',
     'Compare runs with matching hardware, build configuration, topic count, preview settings, workload and duration. No pass/fail thresholds are assumed.',
+    'Time Profiler groups count sampled stacks containing matching symbols. Groups overlap. Inlining, missing symbols and brief calls can hide work.',
     'Instruments traces remain separate evidence. This report does not infer energy, wakeups, leaks, GPU cost or call-stack attribution from CPU samples.',
 ]
 
@@ -186,6 +187,7 @@ def load_session(path):
     missing = [METRICS[key][0] for key, value in stats.items() if not value['count']]
     if missing:
         warnings.append('No samples for ' + ', '.join(missing))
+    stacks = read_json(path / 'stacks.json')
     work = read_json(path / 'workload.json')
     workload = {key: work[key] for key in ('planned', 'accepted', 'processed', 'cleared', 'errors', 'publish_s', 'history_bytes') if key in work}
     diag = read_json(path / 'collection.json')
@@ -219,7 +221,7 @@ def load_session(path):
         warnings.append('No workload summary was provided')
     return {'name': path.name, 'metadata': metadata, 'samples': rows,
             'sample_span_s': span, 'statistics': stats, 'workload': workload,
-            'warnings': list(dict.fromkeys(warnings))}
+            'warnings': list(dict.fromkeys(warnings)), 'stacks': stacks}
 
 
 def group_runs(runs):
@@ -290,6 +292,11 @@ def markdown(report):
                 out.append('| ' + METRICS[metric][0] + ' | ' + fmt(run['statistics'][metric]['total_delta'], 0) + ' |')
         latency = run['workload']['latency_ms']
         out.append('| Observed latency p95 (ms) | ' + fmt(latency.get('p95')) + ' |')
+        if run['stacks']:
+            out.extend(['', f"Inclusive Time Profiler counts across {run['stacks']['samples']} samples",
+                        '', '| Stack contains | Samples |', '|---|---:|'])
+            for label, count in run['stacks']['inclusive_counts'].items():
+                out.append('| ' + cell(label) + ' | ' + str(count) + ' |')
         if run['warnings']:
             out.extend(['', 'Observations', ''])
             out.extend('- ' + text for text in run['warnings'])
@@ -344,7 +351,7 @@ tr($('rows'),[runName(r),String(r.metadata.revision||'Unknown').slice(0,7),
     w.planned?(w.processed??'—')+' / '+(w.accepted??'—'):'—',
     r.metadata.mark_all?w.cleared:'—',w.latency_ms.p95==null?'—':fmt(w.latency_ms.p95)+' ms']);
 if (w.planned && w.processed!==w.planned) $('rows').lastElementChild.style.color='#ffa891';
-const detail=node('details');detail.append(node('summary',r.name));const list=node('ul');r.warnings.forEach(w=>list.append(node('li',w)));detail.append(list,node('pre',JSON.stringify({metadata:r.metadata,statistics:r.statistics,workload:r.workload},null,2)));$('details').append(detail)});
+const detail=node('details');detail.append(node('summary',r.name));const list=node('ul');r.warnings.forEach(w=>list.append(node('li',w)));detail.append(list,node('pre',JSON.stringify({metadata:r.metadata,statistics:r.statistics,workload:r.workload,stacks:r.stacks},null,2)));$('details').append(detail)});
 $('groups').replaceChildren();data.groups.filter(g=>$('scenario').value==='All scenarios'||String(g.configuration.scenario||'Unknown')===$('scenario').value).forEach(g=>{const s=g.run_means;tr($('groups'),[g.configuration.scenario||'Unknown',String(g.configuration.revision||'Unknown').slice(0,12),g.repeat_count,fmt(s.cpu_pct.mean,3)+'%',fmt(s.cpu_pct.min)+'–'+fmt(s.cpu_pct.max)+'%',fmt(s.rss_mb.mean)+' MB'])});
 $('hover').textContent=values.length?'Move over the chart to inspect samples':'No samples for the selected metric';}
 $('chart').addEventListener('pointermove',e=>{const box=$('chart').getBoundingClientRect();const time=Math.max(0,Math.min(xmax,((e.clientX-box.left)/box.width*1050-72)/952*xmax)),m=$('metric').value;const parts=visible.map(r=>{const valid=r.samples.filter(s=>s[m]!=null);if(!valid.length||time>r.sample_span_s+.5)return null;const p=valid.reduce((a,b)=>Math.abs(a.elapsed_s-time)<Math.abs(b.elapsed_s-time)?a:b);return runName(r)+' '+fmt(p[m])+' '+metrics[m][1]+' at '+fmt(p.elapsed_s,1)+' s'}).filter(Boolean);$('hover').textContent=parts.join(' · ')});

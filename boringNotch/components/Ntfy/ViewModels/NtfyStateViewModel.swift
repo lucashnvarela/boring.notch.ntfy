@@ -26,12 +26,12 @@ final class NtfyStateViewModel: ObservableObject {
         topics.removeAll()
     }
 
-    func updateConnectionState(_ newState: WebSocketClient.ConnectionState, for topic: String) {
+    func updateConnectionState(_ newState: NtfyConnectionState, for topic: String) {
         guard let idx = topics.firstIndex(where: { $0.id == topic }) else { return }
         topics[idx].connectionState = newState
     }
     
-    func connectionState(from topic: String) -> WebSocketClient.ConnectionState? {
+    func connectionState(from topic: String) -> NtfyConnectionState? {
         guard let idx = topics.firstIndex(where: { $0.id == topic }) else { return nil }
         return topics[idx].connectionState
     }

@@ -59,6 +59,7 @@ struct NtfyView: View {
                     NtfyMessagesList(
                         selectedMessageID: $selectedMessageID,
                         messages: tvm.messages(from: selectedTopic),
+                        markAllRead: { tvm.markAllRead(in: selectedTopic) },
                         onSelect: { message in
                             withAnimation(.smooth) {
                                 selectedMessageID = selectedMessageID == message.id ? nil : message.id
@@ -72,7 +73,7 @@ struct NtfyView: View {
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
-                .onChange(of: tvm.topics.map(\.name)) { _, topics in
+                .onChange(of: tvm.topics.filter(\.isConnected).map(\.name)) { _, topics in
                     withAnimation(.smooth) {
                         if let topic = selectedTopic, !topics.contains(topic) {
                             selectedTopic = nil
@@ -157,6 +158,7 @@ private struct NtfyTopicItem: View {
 private struct NtfyMessagesList: View {
     @Binding var selectedMessageID: String?
     let messages: [NtfyMessage]
+    let markAllRead: () -> Void
     let onSelect: (NtfyMessage) -> Void
 
     var body: some View {
@@ -172,22 +174,30 @@ private struct NtfyMessagesList: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(messages) { message in
-                            NtfyMessageItem(
-                                message: message,
-                                isSelected: selectedMessageID == message.id,
-                            )
-                            .onTapGesture {
-                                onSelect(message)
-                            }
-                            .transition(.move(edge: .top).combined(with: .opacity))
-                        }
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(action: markAllRead) {
+                        Label("Mark all as read", systemImage: "checkmark.circle")
+                            .font(.caption)
                     }
-                    .animation(.smooth, value: messages.count)
+                    .buttonStyle(.borderless)
+                    .disabled(!messages.contains { !$0.isRead })
+                    ScrollView {
+                        LazyVStack(spacing: 2) {
+                            ForEach(messages) { message in
+                                NtfyMessageItem(
+                                    message: message,
+                                    isSelected: selectedMessageID == message.id,
+                                )
+                                .onTapGesture {
+                                    onSelect(message)
+                                }
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                            }
+                        }
+                        .animation(.smooth, value: messages.count)
+                    }
+                    .scrollIndicators(.never)
                 }
-                .scrollIndicators(.never)
             }
         }
     }

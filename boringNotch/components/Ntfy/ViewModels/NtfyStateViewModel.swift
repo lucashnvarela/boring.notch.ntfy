@@ -64,6 +64,16 @@ final class NtfyStateViewModel: ObservableObject {
         topics[idx].markRead(message)
     }
 
+    func markAllRead(in topic: String?) {
+        for index in topics.indices {
+            guard topics[index].isConnected, topic == nil || topics[index].id == topic else { continue }
+            var messages = topics[index].messages
+            guard messages.contains(where: { !$0.isRead }) else { continue }
+            for i in messages.indices { messages[i].isRead = true }
+            topics[index].messages = messages
+        }
+    }
+
     func messages(from topic: String?) -> [NtfyMessage] {
         guard let topic else { return topics.filter({ $0.connectionState == .connected }).flatMap(\.messages).sorted(by: { $0.time > $1.time }) }
         return topics.first(where: { $0.id == topic })?.messages ?? []

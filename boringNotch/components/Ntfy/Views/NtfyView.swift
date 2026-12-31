@@ -45,8 +45,7 @@ struct NtfyView: View {
             } else {
                 HStack(alignment: .top, spacing: 8) {
                     NtfyTopicsSidebar(
-                        selectedTopic: $selectedTopic,
-                        selectedMessageID: $selectedMessageID,
+                        selectedTopic: selectedTopic,
                         topics: tvm.inboxTopics,
                         unreadCountAll: tvm.unreadCountAll,
                         onSelect: { topic in
@@ -56,12 +55,10 @@ struct NtfyView: View {
                             }
                         }
                     )
-                    .frame(width: 95)
+                    .frame(width: 122)
                     NtfyMessagesList(
                         selectedMessageID: $selectedMessageID,
                         messages: tvm.messages(from: selectedTopic),
-                        markAllRead: { tvm.markAllRead(in: selectedTopic) },
-                        showsAllTopics: selectedTopic == nil,
                         onSelect: { message in
                             withAnimation(.smooth) {
                                 selectedMessageID = selectedMessageID == message.id ? nil : message.id
@@ -94,9 +91,29 @@ struct NtfyView: View {
     }
 }
 
+struct NtfyTopicMenuIcon: View {
+    let color: Color
+
+    // macOS menus extract the image without applying SwiftUI rotation effects.
+    private static func dots(_ ink: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 14, height: 14), flipped: false) { _ in
+            ink.setFill()
+            for y in [2, 7, 12] {
+                NSBezierPath(ovalIn: NSRect(x: 5.5, y: CGFloat(y) - 1.5, width: 3, height: 3)).fill()
+            }
+            return true
+        }
+    }
+
+    var body: some View {
+        Image(nsImage: Self.dots(NSColor(color)))
+            .frame(width: 22, height: 24)
+            .contentShape(Rectangle())
+    }
+}
+
 private struct NtfyTopicsSidebar: View {
-    @Binding var selectedTopic: String?
-    @Binding var selectedMessageID: String?
+    let selectedTopic: String?
     let topics: [NtfyTopic]
     let unreadCountAll: Int
     let onSelect: (NtfyTopic?) -> Void
@@ -104,29 +121,12 @@ private struct NtfyTopicsSidebar: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 4) {
-                NtfyTopicItem(
-                    label: "All",
-                    isSelected: selectedTopic == nil,
-                    unreadCount: unreadCountAll
-                )
-                .onTapGesture {
-                    onSelect(nil)
-                }
-                .contextMenu {
-                    NtfyClearHistoryButton(scope: .all)
-                }
+                NtfyTopicRow(topic: nil, isSelected: selectedTopic == nil, unreadCount: unreadCountAll, onSelect: onSelect)
                 ForEach(topics) { topic in
-                    NtfyTopicItem(
-                        label: topic.displayName ?? topic.name,
-                        isSelected: selectedTopic == topic.name,
-                        unreadCount: topic.unreadCount
+                    NtfyTopicRow(
+                        topic: topic, isSelected: selectedTopic == topic.id,
+                        unreadCount: topic.unreadCount, onSelect: onSelect
                     )
-                    .onTapGesture {
-                        onSelect(topic)
-                    }
-                    .contextMenu {
-                        NtfyClearHistoryButton(scope: .topic(topic.id))
-                    }
                 }
             }
         }
@@ -134,31 +134,65 @@ private struct NtfyTopicsSidebar: View {
     }
 }
 
-private struct NtfyTopicItem: View {
-    let label: String
+private struct NtfyTopicRow: View {
+    let topic: NtfyTopic?
     let isSelected: Bool
     let unreadCount: Int
+    let onSelect: (NtfyTopic?) -> Void
+    @State private var isHovered = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(label)
-                .font(.callout)
-                .foregroundStyle(isSelected ? .white : .secondary)
-                .lineLimit(2)
-            Spacer(minLength: 0)
-            if unreadCount > 0 {
-                Text("\(unreadCount)")
-                    .font(.caption)
-                    .foregroundStyle(isSelected ? .secondary : .tertiary)
+        let label = topic?.displayName ?? topic?.name ?? String(localized: "All")
+        let labelColor: Color = isSelected ? .white : .secondary
+        let showActions = isSelected || isHovered
+        return HStack(spacing: 2) {
+            Button {
+                onSelect(topic)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(label)
+                        .font(.callout)
+                        .foregroundStyle(labelColor)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    if unreadCount > 0 {
+                        Text("\(unreadCount)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+                }
+                .padding(.leading, 7)
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            Menu {
+                Button {
+                    NtfyStateViewModel.shared.markAllRead(in: topic?.id)
+                } label: {
+                    Label("Mark all as read", systemImage: "checkmark.circle")
+                }
+                .disabled(unreadCount == 0)
+                NtfyClearHistoryButton(scope: topic.map { .topic($0.id) } ?? .all)
+            } label: {
+                NtfyTopicMenuIcon(color: labelColor)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .opacity(showActions ? 1 : 0)
+            .animation(.easeInOut(duration: 0.18), value: showActions)
+            .allowsHitTesting(showActions)
+            .help("Actions for \(label)")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.trailing, 3)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(isSelected ? Color(nsColor: .secondarySystemFill) : .clear)
         )
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
         .animation(.smooth, value: unreadCount)
     }
 }
@@ -166,8 +200,6 @@ private struct NtfyTopicItem: View {
 private struct NtfyMessagesList: View {
     @Binding var selectedMessageID: String?
     let messages: [NtfyMessage]
-    let markAllRead: () -> Void
-    let showsAllTopics: Bool
     let onSelect: (NtfyMessage) -> Void
 
     var body: some View {
@@ -183,21 +215,7 @@ private struct NtfyMessagesList: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Button(action: markAllRead) {
-                            Label("Mark all as read", systemImage: "checkmark.circle")
-                        }
-                        .disabled(!messages.contains { !$0.isRead })
-                        if showsAllTopics {
-                            Spacer()
-                            NtfyClearHistoryButton(scope: .all)
-                                .labelStyle(.iconOnly)
-                                .help("Clear all history")
-                        }
-                    }
-                    .font(.caption)
-                    .buttonStyle(.borderless)
+                GeometryReader { viewport in
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(messages) { message in
@@ -212,6 +230,18 @@ private struct NtfyMessagesList: View {
                             }
                         }
                         .animation(.smooth, value: messages.count)
+                        .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
+                        .background {
+                            if selectedMessageID != nil {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        withAnimation(.smooth) {
+                                            selectedMessageID = nil
+                                        }
+                                    }
+                            }
+                        }
                     }
                     .scrollIndicators(.never)
                 }

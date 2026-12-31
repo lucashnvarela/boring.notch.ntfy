@@ -25,7 +25,7 @@ final class NtfyManager: ObservableObject {
     @Published private(set) var authState: AuthenticationState?
 
     private let viewModel = NtfyStateViewModel.shared
-    private let coordinator = BoringViewCoordinator.shared
+    private let notifications = NtfyNotifications()
     private let workspace = NSWorkspace.shared
     private let networkMonitor = NWPathMonitor()
     private var sleeping = false
@@ -42,15 +42,11 @@ final class NtfyManager: ObservableObject {
         var openedAt: ContinuousClock.Instant?
     }
     private var connections: [String: TopicConnection] = [:]
-    private var messagesQueue: [NtfyMessage] = []
-    private let flushSignal = PassthroughSubject<Void, Never>()
-    private var flushQueueTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
 
     private init() {
         setupSettingsObserver()
         setupSystemStateObservers()
-        setupMessagesQueue()
     }
 
     private func setupSettingsObserver() {
@@ -61,7 +57,7 @@ final class NtfyManager: ObservableObject {
                         self?.resumeConnections()
                     } else {
                         self?.suspendConnections()
-                        self?.cancelMessagesQueue()
+                        self?.notifications.cancel()
                     }
                 }
             }
@@ -102,79 +98,14 @@ final class NtfyManager: ObservableObject {
         networkMonitor.start(queue: DispatchQueue.main)
     }
 
-    private func setupMessagesQueue() {
-        flushSignal
-            .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
-            .sink { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard case nil = self?.flushQueueTask else { return }
-
-                    self?.flushQueueTask = Task { @MainActor [weak self] in
-                        defer { self?.flushQueueTask = nil }
-                        await self?.flushQueue()
-                    }
-                }
-            }
-            .store(in: &cancellables)
-    }
-
-    private func cancelMessagesQueue() {
-        flushQueueTask?.cancel()
-        flushQueueTask = nil
-
-        messagesQueue.removeAll()
-        viewModel.resetBatch()
-    }
-
-    private func flushQueue() async {
-        while !Task.isCancelled, !messagesQueue.isEmpty {
-            defer { viewModel.resetBatch() }
-
-            guard let topic = messagesQueue.first?.topic else { break }
-            let batch = messagesQueue.filter { $0.topic == topic }
-
-            let shouldNotify = viewModel.commitBatch(batch)
-            messagesQueue.removeAll { $0.topic == topic }
-
-            if shouldNotify && Defaults[.ntfyEnableSneakPeek] { await showSneakPeek() }
-        }
-    }
-
     func restartSession() {
         suspendConnections()
-        cancelMessagesQueue()
+        notifications.cancel()
         viewModel.unsubscribeAll()
         httpClient = nil
         accountKey = nil
         authState = nil
         resumeConnections()
-    }
-
-    private func showSneakPeek() async {
-        defer { coordinator.toggleSneakPeek(status: false, type: .ntfy) }
-
-        for await sneakPeek in coordinator.$sneakPeek.values {
-            guard !Task.isCancelled else { return }
-            if !sneakPeek.show { break }
-        }
-
-        try? await Task.sleep(for: .milliseconds(500))
-        guard !Task.isCancelled else { return }
-
-        AudioPlayer().play(fileName: "ding", fileExtension: "mp3")
-        coordinator.toggleSneakPeek(status: true, type: .ntfy, duration: 3)
-
-        var didSeeNtfySneakPeek = false
-        for await sneakPeek in coordinator.$sneakPeek.values {
-            guard !Task.isCancelled else { return }
-            if !didSeeNtfySneakPeek {
-                if sneakPeek.show && sneakPeek.type == .ntfy {
-                    didSeeNtfySneakPeek = true
-                }
-            } else if !sneakPeek.show {
-                break
-            }
-        }
     }
 
     private func loadSubscriptions() async {
@@ -254,6 +185,7 @@ final class NtfyManager: ObservableObject {
             connect(to: topic)
         } else {
             enabled.remove(topic)
+            notifications.discard(topic)
             disconnect(from: topic)
             viewModel.updateConnectionState(.disabled, for: topic)
         }
@@ -322,12 +254,8 @@ final class NtfyManager: ObservableObject {
         guard connections[topic]?.generation == generation else { return }
         guard let message = try? JSONDecoder().decode(NtfyMessage.self, from: data), message.topic == topic else { return }
 
-        switch message.event {
-        case .message, .message_clear, .message_delete:
-            messagesQueue.append(message)
-            flushSignal.send()
-        default:
-            return
+        if viewModel.apply(message) {
+            notifications.enqueue(message)
         }
     }
 }

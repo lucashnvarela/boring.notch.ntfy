@@ -53,6 +53,21 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         let recentEventIDs: [String]
         let retrySince: String?
         let clearBoundary: ClearBoundary?
+
+        func cleared() -> Snapshot {
+            guard !messages.isEmpty else { return self }
+            var boundary = clearBoundary
+            if let time = lastEventTime {
+                var ids = Set(messages.filter { $0.time == time }.map(\.id))
+                if let previous = clearBoundary, previous.time == time {
+                    ids.formUnion(previous.ids)
+                }
+                boundary = ClearBoundary(time: time, ids: ids)
+            }
+            return Snapshot(messages: [], readIDs: [], lastEventID: lastEventID,
+                            lastEventTime: lastEventTime, sequenceTimes: sequenceTimes,
+                            recentEventIDs: recentEventIDs, retrySince: nil, clearBoundary: boundary)
+        }
     }
 
     var retrySince: String?
@@ -78,17 +93,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     }
 
     mutating func clearHistory() {
-        guard !messages.isEmpty else { return }
-        if let time = lastEventTime {
-            var ids = Set(messages.filter { $0.time == time }.map(\.id))
-            if let previous = clearBoundary, previous.time == time {
-                ids.formUnion(previous.ids)
-            }
-            clearBoundary = ClearBoundary(time: time, ids: ids)
-        }
-        // Read IDs are derived from messages. Keep the event cursor and replay metadata.
-        messages.removeAll()
-        retrySince = nil
+        restore(snapshot.cleared())
     }
 
     var unreadCount: Int {

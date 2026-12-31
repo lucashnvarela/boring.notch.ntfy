@@ -61,6 +61,7 @@ struct NtfyView: View {
                         selectedMessageID: $selectedMessageID,
                         messages: tvm.messages(from: selectedTopic),
                         markAllRead: { tvm.markAllRead(in: selectedTopic) },
+                        showsAllTopics: selectedTopic == nil,
                         onSelect: { message in
                             withAnimation(.smooth) {
                                 selectedMessageID = selectedMessageID == message.id ? nil : message.id
@@ -111,6 +112,9 @@ private struct NtfyTopicsSidebar: View {
                 .onTapGesture {
                     onSelect(nil)
                 }
+                .contextMenu {
+                    NtfyClearHistoryButton(scope: .all)
+                }
                 ForEach(topics) { topic in
                     NtfyTopicItem(
                         label: topic.displayName ?? topic.name,
@@ -121,7 +125,7 @@ private struct NtfyTopicsSidebar: View {
                         onSelect(topic)
                     }
                     .contextMenu {
-                        NtfyClearHistoryButton(topic: topic.id)
+                        NtfyClearHistoryButton(scope: .topic(topic.id))
                     }
                 }
             }
@@ -163,6 +167,7 @@ private struct NtfyMessagesList: View {
     @Binding var selectedMessageID: String?
     let messages: [NtfyMessage]
     let markAllRead: () -> Void
+    let showsAllTopics: Bool
     let onSelect: (NtfyMessage) -> Void
 
     var body: some View {
@@ -179,12 +184,20 @@ private struct NtfyMessagesList: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {
                 VStack(alignment: .leading, spacing: 4) {
-                    Button(action: markAllRead) {
-                        Label("Mark all as read", systemImage: "checkmark.circle")
-                            .font(.caption)
+                    HStack {
+                        Button(action: markAllRead) {
+                            Label("Mark all as read", systemImage: "checkmark.circle")
+                        }
+                        .disabled(!messages.contains { !$0.isRead })
+                        if showsAllTopics {
+                            Spacer()
+                            NtfyClearHistoryButton(scope: .all)
+                                .labelStyle(.iconOnly)
+                                .help("Clear all history")
+                        }
                     }
+                    .font(.caption)
                     .buttonStyle(.borderless)
-                    .disabled(!messages.contains { !$0.isRead })
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(messages) { message in
@@ -296,14 +309,29 @@ private struct NtfyMessageDetail: View {
 }
 
 struct NtfyClearHistoryButton: View {
-    let topic: String
+    enum Scope {
+        case topic(String)
+        case all
+    }
+
+    let scope: Scope
     @ObservedObject private var model = NtfyStateViewModel.shared
+
+    private var hasMessages: Bool {
+        switch scope {
+        case .topic(let id): return !model.messages(from: id).isEmpty
+        case .all: return model.hasStoredMessages
+        }
+    }
 
     var body: some View {
         Button(role: .destructive, action: confirm) {
-            Label("Clear topic history", systemImage: "trash")
+            switch scope {
+            case .topic: Label("Clear topic history", systemImage: "trash")
+            case .all: Label("Clear all history", systemImage: "trash")
+            }
         }
-        .disabled(model.historyAccount == nil || model.messages(from: topic).isEmpty)
+        .disabled(model.historyAccount == nil || !hasMessages)
     }
 
     private func confirm() {
@@ -314,11 +342,20 @@ struct NtfyClearHistoryButton: View {
 
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = String(localized: "Clear history for “\(topic)”?")
-        alert.informativeText = String(localized: "This permanently removes messages for this topic from this Mac. Messages on the server and other devices are unaffected.")
+        switch scope {
+        case .topic(let topic):
+            alert.messageText = String(localized: "Clear history for “\(topic)”?")
+            alert.informativeText = String(localized: "This permanently removes messages for this topic from this Mac. Messages on the server and other devices are unaffected.")
+        case .all:
+            alert.messageText = String(localized: "Clear all history for this account?")
+            alert.informativeText = String(localized: "This permanently removes messages for every topic in this account from this Mac, including disabled topics. Messages on the server and other devices are unaffected.")
+        }
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.addButton(withTitle: String(localized: "Clear history")).hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return }
-        NtfyManager.shared.clearHistory(for: topic, account: account)
+        switch scope {
+        case .topic(let topic): NtfyManager.shared.clearHistory(for: topic, account: account)
+        case .all: NtfyManager.shared.clearAllHistory(account: account)
+        }
     }
 }

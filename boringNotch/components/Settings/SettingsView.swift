@@ -862,7 +862,7 @@ private struct NtfyTopicPreferencesMenu: View {
             }
             .disabled(settings.wrappedValue.muted)
             Divider()
-            NtfyClearHistoryButton(topic: topic)
+            NtfyClearHistoryButton(scope: .topic(topic))
         } label: {
             Image(systemName: settings.wrappedValue.muted ? "bell.slash" : "bell")
         }
@@ -1034,6 +1034,9 @@ struct Ntfy: View {
                 }
             }
 
+            if viewModel.hasStoredMessages {
+                NtfyClearHistoryButton(scope: .all)
+            }
             if let account = manager.accountKey, let reason = history.errors[account] {
                 Text("Local message history unavailable: \(reason)")
                     .foregroundStyle(.orange)

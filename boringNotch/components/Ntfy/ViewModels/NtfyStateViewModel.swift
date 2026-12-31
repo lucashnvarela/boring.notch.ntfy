@@ -45,6 +45,16 @@ final class NtfyStateViewModel: ObservableObject {
         NtfyHistory.shared.save(account: historyAccount, topics: snapshots, immediately: immediately)
     }
 
+    var hasStoredMessages: Bool {
+        topics.contains { !$0.messages.isEmpty } || inactiveHistory.values.contains { !$0.messages.isEmpty }
+    }
+
+    func clearAllHistory() {
+        for index in topics.indices { topics[index].clearHistory() }
+        inactiveHistory = inactiveHistory.mapValues { $0.cleared() }
+        persist(immediately: true)
+    }
+
     func clearHistory(for topic: String) {
         guard let index = topics.firstIndex(where: { $0.id == topic }) else { return }
         topics[index].clearHistory()

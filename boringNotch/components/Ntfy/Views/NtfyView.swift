@@ -22,24 +22,29 @@ struct NtfyView: View {
 
     var body: some View {
         Group {
-            if tvm.topics.isEmpty {
+            if tvm.inboxTopics.isEmpty {
                 VStack {
-                    Text("No topics yet")
-                        .font(.subheadline)
-                        .foregroundColor(.white)
-                    Text("You may not have access to any topic")
-                        .font(.caption)
-                        .foregroundColor(Color(white: 0.65))
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            } else if tvm.inboxTopics.isEmpty {
-                VStack {
-                    Text("No topic is currently connected")
-                        .font(.subheadline)
-                        .foregroundColor(.white)
-                    Text("Check your server connection")
-                        .font(.caption)
-                        .foregroundColor(Color(white: 0.65))
+                    Group {
+                        if tvm.topics.isEmpty {
+                            Text("No topics yet")
+                            Text("You may not have access to any topic")
+                                .font(.caption)
+                                .foregroundColor(Color(white: 0.65))
+                        } else {
+                            Text("No topic is currently connected")
+                            Text("Check your server connection")
+                                .font(.caption)
+                                .foregroundColor(Color(white: 0.65))
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundColor(.white)
+                    if tvm.historyAccount != nil && tvm.hasStoredMessages {
+                        NtfyClearHistoryButton(scope: .all)
+                            .buttonStyle(.borderless)
+                            .font(.caption)
+                            .padding(.top, 4)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {

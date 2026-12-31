@@ -25,7 +25,7 @@ struct TabSelectionView: View {
     @Default(.boringNtfy) var boringNtfy
 
     private var showNtfy: Bool {
-        boringNtfy && (coordinator.alwaysShowTabs || coordinator.currentView == .ntfy || ntfyModel.unreadCountAll > 0)
+        boringNtfy && (coordinator.alwaysShowTabs || coordinator.currentView == .ntfy || ntfyModel.hasStoredMessages)
     }
     private var showShelf: Bool { boringShelf && (coordinator.alwaysShowTabs || !shelfModel.isEmpty) }
 

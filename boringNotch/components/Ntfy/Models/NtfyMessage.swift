@@ -50,6 +50,17 @@ enum NtfyMessageEvent: String, Codable {
     case open
 }
 
+struct NtfyAction: Codable, Equatable, Sendable {
+    let action: String
+    let label: String
+    let url: String?
+    let method: String?
+    let headers: [String: String]?
+    let body: String?
+    let value: String?
+    let clear: Bool?
+}
+
 struct NtfyMessage: Identifiable, Codable, Equatable {
     let id: String
     let sequenceID: String?
@@ -59,12 +70,14 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     let time: Date
     let priority: NtfyMessagePriority
     let event: NtfyMessageEvent
+    let click: String?
+    let actions: [NtfyAction]
     var isRead: Bool
 
     var sequenceKey: String { sequenceID ?? id }
 
     enum CodingKeys: String, CodingKey {
-        case id, topic, title, time, priority, event
+        case id, topic, title, time, priority, event, click, actions
         case sequenceID = "sequence_id"
         case body = "message"
     }
@@ -79,6 +92,16 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
         time = Date(timeIntervalSince1970: try c.decode(TimeInterval.self, forKey: .time))
         priority = try c.decodeIfPresent(NtfyMessagePriority.self, forKey: .priority) ?? .low
         event = try c.decode(NtfyMessageEvent.self, forKey: .event)
+        click = try? c.decode(String.self, forKey: .click)
+        // Skip malformed buttons without dropping the notification or its siblings.
+        var buttons: [NtfyAction] = []
+        if var items = try? c.nestedUnkeyedContainer(forKey: .actions) {
+            while !items.isAtEnd, buttons.count < 3 {
+                guard let item = try? items.superDecoder() else { break }
+                if let button = try? NtfyAction(from: item) { buttons.append(button) }
+            }
+        }
+        actions = buttons
         isRead = false
     }
 }

@@ -37,6 +37,8 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     // Archives contain message state only. The server and local preferences own subscriptions.
     struct Snapshot: Codable, Sendable {
         let messages: [NtfyMessage]
+        // Keep local read flags separate from publisher-controlled wire fields.
+        let readIDs: Set<String>?
         let lastEventID: String?
         let lastEventTime: Date?
         let sequenceTimes: [String: Date]
@@ -47,13 +49,16 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     var retrySince: String?
 
     var snapshot: Snapshot {
-        Snapshot(messages: messages, lastEventID: lastEventID, lastEventTime: lastEventTime,
+        Snapshot(messages: messages, readIDs: Set(messages.filter(\.isRead).map(\.id)),
+                 lastEventID: lastEventID, lastEventTime: lastEventTime,
                  sequenceTimes: sequenceTimes, recentEventIDs: recentEventIDs, retrySince: retrySince)
     }
 
     mutating func restore(_ snapshot: Snapshot) {
         let topic = name
         messages = Array(snapshot.messages.lazy.filter { $0.topic == topic }.prefix(50))
+        let read = snapshot.readIDs ?? []
+        for i in messages.indices { messages[i].isRead = read.contains(messages[i].id) }
         lastEventID = snapshot.lastEventID
         lastEventTime = snapshot.lastEventTime
         sequenceTimes = snapshot.sequenceTimes
@@ -114,8 +119,9 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         return false
     }
 
-    mutating func markRead(_ message: NtfyMessage) {
-        guard let idx = messages.firstIndex(where: { $0.id == message.id }), !messages[idx].isRead else { return }
+    mutating func markRead(_ message: NtfyMessage) -> Bool {
+        guard let idx = messages.firstIndex(where: { $0.id == message.id }), !messages[idx].isRead else { return false }
         messages[idx].isRead = true
+        return true
     }
 }

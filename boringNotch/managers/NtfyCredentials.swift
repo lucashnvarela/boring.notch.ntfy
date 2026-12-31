@@ -2,6 +2,19 @@ import Defaults
 import Foundation
 import Security
 
+struct NtfyServerConfiguration: Sendable {
+    let origin: String
+    let auth: NtfyAuthConfig
+
+    fileprivate init(origin: String, auth: NtfyAuthConfig) throws {
+        if auth != .none, URLComponents(string: origin)?.scheme != "https" {
+            throw NtfyCredentials.CredentialError.insecureServer
+        }
+        self.origin = origin
+        self.auth = auth
+    }
+}
+
 @MainActor
 enum NtfyCredentials {
     enum CredentialError: LocalizedError {
@@ -27,7 +40,7 @@ enum NtfyCredentials {
     private static let service = "theboringteam.boringnotch.ntfy"
     private static let legacyAccount = "legacy-unbound-credentials"
 
-    static func canonicalServer(_ server: String) throws -> String {
+    private static func canonicalServer(_ server: String) throws -> String {
         let input = server.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var url = URLComponents(string: input),
               let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
@@ -45,42 +58,43 @@ enum NtfyCredentials {
         return result
     }
 
-    static func load(server input: String) throws -> NtfyAuthConfig {
-        // Legacy settings have no trustworthy server association. Preserve them in
-        // Keychain, remove plaintext only after success, and require re-entry.
-        let legacy = Defaults[.ntfyAuthentication]
-        if legacy != .none {
-            try write(try JSONEncoder().encode(legacy), account: legacyAccount)
-            Defaults[.ntfyAuthentication] = .none
+    static func load(server input: String) throws -> NtfyServerConfiguration {
+        try retireLegacySecrets()
+        let origin = try canonicalServer(input)
+        let auth: NtfyAuthConfig
+        if let data = try read(account: origin) {
+            auth = try JSONDecoder().decode(NtfyAuthConfig.self, from: data)
+        } else if Defaults[.ntfyNeedsCredentials] {
+            throw CredentialError.migrationRequired
+        } else {
+            auth = .none
         }
-        let server = try canonicalServer(input)
-        if let data = try read(account: server) {
-            let auth = try JSONDecoder().decode(NtfyAuthConfig.self, from: data)
-            try validate(auth: auth, server: server)
-            return auth
-        }
-        if try read(account: legacyAccount) != nil { throw CredentialError.migrationRequired }
-        return .none
+        return try NtfyServerConfiguration(origin: origin, auth: auth)
     }
 
     static func save(server: String, auth: NtfyAuthConfig) throws {
-        let canonical = try canonicalServer(server)
-        try validate(auth: auth, server: canonical)
-        // Persist an explicit anonymous configuration too, so it remains distinct
-        // from an account whose legacy credentials still require confirmation.
-        try write(try JSONEncoder().encode(auth), account: canonical)
-        // The newly saved configuration supersedes the legacy secret.
-        let status = SecItemDelete(query(account: legacyAccount) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw CredentialError.keychain(status)
-        }
-        Defaults[.ntfyServerURL] = canonical
-        Defaults[.ntfyAuthentication] = .none
+        let config = try NtfyServerConfiguration(origin: canonicalServer(server), auth: auth)
+        try retireLegacySecrets()
+        try write(try JSONEncoder().encode(config.auth), account: config.origin)
+        Defaults[.ntfyServerURL] = config.origin
+        Defaults[.ntfyNeedsCredentials] = false
     }
 
-    private static func validate(auth: NtfyAuthConfig, server: String) throws {
-        if auth != .none, URLComponents(string: server)?.scheme != "https" {
-            throw CredentialError.insecureServer
+    // Unbound secrets cannot safely authenticate any origin. Retain only the
+    // re-entry requirement, including across interruptions during migration.
+    private static func retireLegacySecrets() throws {
+        if Defaults[.ntfyAuthentication] != .none {
+            Defaults[.ntfyNeedsCredentials] = true
+            Defaults[.ntfyAuthentication] = .none
+        }
+        let legacy = query(account: legacyAccount) as CFDictionary
+        let status = SecItemCopyMatching(legacy, nil)
+        if status == errSecItemNotFound { return }
+        guard status == errSecSuccess else { throw CredentialError.keychain(status) }
+        Defaults[.ntfyNeedsCredentials] = true
+        let deletion = SecItemDelete(legacy)
+        guard deletion == errSecSuccess || deletion == errSecItemNotFound else {
+            throw CredentialError.keychain(deletion)
         }
     }
 

@@ -157,6 +157,7 @@ extension Defaults.Keys {
     static let ntfyEnabledTopics = Key<[String: [String]]>("ntfyEnabledTopics", default: [:])
     static let ntfyServerURL = Key<String>("ntfyServerURL", default: "")
     static let ntfyEnableSneakPeek = Key<Bool>("ntfyEnableSneakPeek", default: false)
+    static let ntfyNeedsCredentials = Key<Bool>("ntfyNeedsCredentials", default: false)
     static let ntfyAuthentication = Key<NtfyAuthConfig>("ntfyAuthentication", default: .none)
 
     // MARK: Battery

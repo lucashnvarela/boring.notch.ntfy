@@ -1063,7 +1063,7 @@ struct Ntfy: View {
             authToken = ""
             guard !serverURL.isEmpty else { return }
             do {
-                switch try NtfyCredentials.load(server: serverURL) {
+                switch try NtfyCredentials.load(server: serverURL).auth {
                 case .none:
                     authMethod = .none
                 case let .basic(username, password):

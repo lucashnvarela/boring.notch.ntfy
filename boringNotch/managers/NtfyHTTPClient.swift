@@ -8,28 +8,22 @@
 import Foundation
 
 final class NtfyHTTPClient {
-    private let session: URLSession
+    let session: URLSession
     let urlBuilder: NtfyURLBuilder
     private static let decoder = JSONDecoder()
 
-    init(baseURL: String, auth: NtfyAuthConfig, session: URLSession? = nil) {
-        self.urlBuilder = NtfyURLBuilder(baseURL: baseURL, auth: auth)
+    init(configuration: NtfyServerConfiguration) {
+        self.urlBuilder = NtfyURLBuilder(configuration: configuration)
 
-        if let session {
-            self.session = session
-        } else {
-            let config = URLSessionConfiguration.ephemeral
-            config.urlCredentialStorage = nil
-            config.httpCookieStorage = nil
-            config.requestCachePolicy = .reloadIgnoringLocalCacheData
-            config.urlCache = nil
-            config.timeoutIntervalForRequest = 5
-            config.timeoutIntervalForResource = 10
-            self.session = URLSession(configuration: config)
-        }
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCredentialStorage = nil
+        config.httpCookieStorage = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 5
+        config.timeoutIntervalForResource = 10
+        self.session = URLSession(configuration: config)
     }
-
-    var sharedSession: URLSession { session }
 
     func fetchAccount() async throws -> NtfyAccount {
         let request = try urlBuilder.accountRequest()

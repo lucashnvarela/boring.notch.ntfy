@@ -68,7 +68,7 @@ struct NtfyView: View {
                             withAnimation(.smooth) {
                                 selectedMessageID = selectedMessageID == message.id ? nil : message.id
                             }
-                            tvm.markRead(message)
+                            NtfyManager.shared.markRead(message)
                         }
                     )
                     if let message = selectedMessage {
@@ -174,7 +174,7 @@ private struct NtfyTopicRow: View {
             .buttonStyle(.plain)
             Menu {
                 Button {
-                    NtfyStateViewModel.shared.markAllRead(in: topic?.id)
+                    NtfyManager.shared.markAllRead(in: topic?.id)
                 } label: {
                     Label("Mark all as read", systemImage: "checkmark.circle")
                 }

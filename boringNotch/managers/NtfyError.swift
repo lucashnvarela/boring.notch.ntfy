@@ -30,3 +30,23 @@ enum NtfyError: Error, LocalizedError, Sendable {
         }
     }
 }
+
+enum NtfyRetryPolicy {
+    static func waitBeforeRetry(_ ceiling: Int) async {
+        // Spread reconnects across the upper half of the backoff window.
+        let milliseconds = Int.random(in: (ceiling * 500)...(ceiling * 1000))
+        try? await Task.sleep(for: .milliseconds(milliseconds))
+    }
+
+    static func retryable(_ error: Error) -> Bool {
+        if case NtfyError.httpError(let code) = error { return code == 429 || code >= 500 }
+        guard let transport = error as? URLError else { return false }
+        switch transport.code {
+        case .badURL, .unsupportedURL, .userAuthenticationRequired, .serverCertificateUntrusted,
+             .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot, .secureConnectionFailed:
+            return false
+        default:
+            return true
+        }
+    }
+}

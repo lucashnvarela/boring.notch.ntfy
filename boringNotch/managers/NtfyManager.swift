@@ -209,28 +209,10 @@ final class NtfyManager: ObservableObject {
                     return
                 }
                 authState = .failed(NtfyError.describe(error))
-                guard !manual, Self.retryable(error) else { return }
-                await Self.waitBeforeRetry(delay)
+                guard !manual, NtfyRetryPolicy.retryable(error) else { return }
+                await NtfyRetryPolicy.waitBeforeRetry(delay)
                 delay = min(delay * 2, 60)
             }
-        }
-    }
-
-    static func waitBeforeRetry(_ ceiling: Int) async {
-        // Spread reconnects across the upper half of the backoff window.
-        let milliseconds = Int.random(in: (ceiling * 500)...(ceiling * 1000))
-        try? await Task.sleep(for: .milliseconds(milliseconds))
-    }
-
-    static func retryable(_ error: Error) -> Bool {
-        if case NtfyError.httpError(let code) = error { return code == 429 || code >= 500 }
-        guard let transport = error as? URLError else { return false }
-        switch transport.code {
-        case .badURL, .unsupportedURL, .userAuthenticationRequired, .serverCertificateUntrusted,
-             .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot, .secureConnectionFailed:
-            return false
-        default:
-            return true
         }
     }
 
@@ -254,8 +236,22 @@ final class NtfyManager: ObservableObject {
         }
     }
 
-    func flushReads(for topic: String) {
-        notifications.reconcile(topic)
+    func markRead(_ message: NtfyMessage) {
+        markRead(in: message.topic, messageID: message.id)
+    }
+
+    func markAllRead(in topic: String?) {
+        markRead(in: topic, messageID: nil)
+    }
+
+    private func markRead(in topic: String?, messageID: String?) {
+        for name in viewModel.markRead(in: topic, messageID: messageID) {
+            notifications.reconcile(name)
+            flushReads(for: name)
+        }
+    }
+
+    private func flushReads(for topic: String) {
         guard canConnect, let httpClient, connections[topic]?.caughtUp == true else { return }
         readSync.flush(topic: topic, client: httpClient)
     }
@@ -329,7 +325,7 @@ final class NtfyManager: ObservableObject {
                     connections[topic]?.caughtUp = false
                     readSync.cancel(for: topic)
                     viewModel.updateConnectionState(.failed(NtfyError.describe(error)), for: topic)
-                    guard Self.retryable(error) else {
+                    guard NtfyRetryPolicy.retryable(error) else {
                         connections.removeValue(forKey: topic)
                         return
                     }
@@ -337,7 +333,7 @@ final class NtfyManager: ObservableObject {
                         delay = 1
                     }
                     connections[topic]?.openedAt = nil
-                    await Self.waitBeforeRetry(delay)
+                    await NtfyRetryPolicy.waitBeforeRetry(delay)
                     delay = min(delay * 2, 60)
                 }
             }
@@ -373,9 +369,9 @@ final class NtfyManager: ObservableObject {
             historyFailures[topic] = HistoryFailure(reason: NtfyError.describe(error))
             // Keep consuming live frames while retrying the original history cursor.
             connections[topic]?.historyRetry = nil
-            guard Self.retryable(error) else { return }
+            guard NtfyRetryPolicy.retryable(error) else { return }
             connections[topic]?.historyRetry = Task { [weak self] in
-                await Self.waitBeforeRetry(delay)
+                await NtfyRetryPolicy.waitBeforeRetry(delay)
                 await self?.catchUp(topic, generation: generation, delay: min(delay * 2, 60))
             }
         }

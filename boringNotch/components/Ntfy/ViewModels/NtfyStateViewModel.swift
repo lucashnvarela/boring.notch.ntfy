@@ -129,47 +129,24 @@ final class NtfyStateViewModel: ObservableObject {
         return (label, priority)
     }
 
-    func markRead(_ message: NtfyMessage) {
-        guard let idx = topics.firstIndex(where: { $0.id == message.topic }) else { return }
-        guard topics[idx].markRead(message) else { return }
-        persist()
-        NtfyManager.shared.flushReads(for: message.topic)
+    func markRead(in topic: String?, messageID: String?) -> [String] {
+        var changed: [String] = []
+        for index in topics.indices {
+            guard !topics[index].isDisabled, topic == nil || topics[index].id == topic else { continue }
+            if topics[index].markRead(id: messageID) { changed.append(topics[index].id) }
+        }
+        if !changed.isEmpty { persist() }
+        return changed
     }
 
     func nextPendingRead(for topic: String) -> NtfyTopic.PendingRead? {
         topics.first { $0.id == topic }?.pendingReads.first
     }
 
-    func discardPendingReads(for topic: String) {
+    func finishReadSync(topic: String, id: String?) {
         guard let index = topics.firstIndex(where: { $0.id == topic }),
-              !topics[index].pendingReads.isEmpty else { return }
-        topics[index].pendingReads.removeAll()
+              topics[index].finishReadSync(id: id) else { return }
         persist()
-    }
-
-    func finishReadSync(topic: String, id: String) {
-        guard let index = topics.firstIndex(where: { $0.id == topic }),
-              let row = topics[index].pendingReads.firstIndex(where: { $0.id == id }) else { return }
-        topics[index].pendingReads.remove(at: row)
-        persist()
-    }
-
-    func markAllRead(in topic: String?) {
-        var changed = false
-        for index in topics.indices {
-            guard !topics[index].isDisabled, topic == nil || topics[index].id == topic else { continue }
-            var messages = topics[index].messages
-            guard messages.contains(where: { !$0.isRead }) else { continue }
-            let name = topics[index].id
-            for i in messages.indices where !messages[i].isRead {
-                messages[i].isRead = true
-                topics[index].pendingReads.append(NtfyTopic.PendingRead(messages[i]))
-            }
-            topics[index].messages = messages
-            NtfyManager.shared.flushReads(for: name)
-            changed = true
-        }
-        if changed { persist() }
     }
 
     func messages(from topic: String?) -> [NtfyMessage] {

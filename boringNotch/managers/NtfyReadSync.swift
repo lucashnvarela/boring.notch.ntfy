@@ -33,7 +33,7 @@ final class NtfyReadSync: ObservableObject {
     // Drain in order only after history catches up. A newer message can reuse a sequence.
     func flush(topic: String, client: NtfyHTTPClient) {
         if let reason = paused[topic] {
-            if reason == .unsupported { viewModel.discardPendingReads(for: topic) }
+            if reason == .unsupported { viewModel.finishReadSync(topic: topic, id: nil) }
             return
         }
         guard tasks[topic] == nil,
@@ -57,7 +57,7 @@ final class NtfyReadSync: ObservableObject {
                     case NtfyHTTPClient.ReadFailure.unsupported:
                         paused[topic] = .unsupported
                         failures[topic] = String(localized: "Server does not support read sync. Reads are local only")
-                        viewModel.discardPendingReads(for: topic)
+                        viewModel.finishReadSync(topic: topic, id: nil)
                         return
                     case NtfyError.unauthorized:
                         paused[topic] = .denied
@@ -75,8 +75,8 @@ final class NtfyReadSync: ObservableObject {
                     default:
                         failures[topic] = NtfyError.describe(error)
                     }
-                    guard NtfyManager.retryable(error) else { return }
-                    await NtfyManager.waitBeforeRetry(backoff)
+                    guard NtfyRetryPolicy.retryable(error) else { return }
+                    await NtfyRetryPolicy.waitBeforeRetry(backoff)
                     backoff = min(backoff * 2, 60)
                 }
             }

@@ -26,7 +26,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         }
     }
 
-    var pendingReads: [PendingRead] = []
+    private(set) var pendingReads: [PendingRead] = []
     private var sequenceTimes: [String: Date] = [:]
     private var recentEventIDs: [String] = []
     private var clearBoundary: ClearBoundary?
@@ -181,10 +181,25 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         return false
     }
 
-    mutating func markRead(_ message: NtfyMessage) -> Bool {
-        guard let idx = messages.firstIndex(where: { $0.id == message.id }), !messages[idx].isRead else { return false }
-        messages[idx].isRead = true
-        pendingReads.append(PendingRead(messages[idx]))
+    mutating func markRead(id: String?) -> Bool {
+        var changed = false
+        for index in messages.indices where !messages[index].isRead {
+            guard id == nil || messages[index].id == id else { continue }
+            messages[index].isRead = true
+            pendingReads.append(PendingRead(messages[index]))
+            changed = true
+        }
+        return changed
+    }
+
+    mutating func finishReadSync(id: String?) -> Bool {
+        guard !pendingReads.isEmpty else { return false }
+        if let id {
+            guard let index = pendingReads.firstIndex(where: { $0.id == id }) else { return false }
+            pendingReads.remove(at: index)
+        } else {
+            pendingReads.removeAll()
+        }
         return true
     }
 }

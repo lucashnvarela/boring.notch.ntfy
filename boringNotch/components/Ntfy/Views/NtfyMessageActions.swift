@@ -80,7 +80,7 @@ struct NtfyMessageBody: View {
             guard let url = NtfyActionRequest.webURL(action.url) else { return }
             openURL(url) { accepted in
                 if accepted, action.clear == true {
-                    Task { @MainActor in NtfyStateViewModel.shared.markRead(message) }
+                    Task { @MainActor in NtfyManager.shared.markRead(message) }
                 }
             }
         case "copy":
@@ -88,7 +88,7 @@ struct NtfyMessageBody: View {
             NSPasteboard.general.clearContents()
             if NSPasteboard.general.setString(value, forType: .string) {
                 result = String(localized: "Copied")
-                if action.clear == true { NtfyStateViewModel.shared.markRead(message) }
+                if action.clear == true { NtfyManager.shared.markRead(message) }
             }
         case "http":
             guard let request = try? NtfyActionRequest.make(action) else { return }
@@ -138,7 +138,7 @@ struct NtfyMessageBody: View {
                 try await NtfyActionRequest.send(pending.request)
                 guard !Task.isCancelled else { return }
                 result = String(localized: "Action completed")
-                if pending.action.clear == true { NtfyStateViewModel.shared.markRead(message) }
+                if pending.action.clear == true { NtfyManager.shared.markRead(message) }
             } catch {
                 guard !Task.isCancelled else { return }
                 // The response body and request details may contain publisher-provided secrets.

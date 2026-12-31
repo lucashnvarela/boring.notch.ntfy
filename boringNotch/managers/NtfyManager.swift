@@ -50,6 +50,7 @@ final class NtfyManager: ObservableObject {
         let generation = UUID()
         var listener: Task<Void, Never>?
         var caughtUp = false
+        var historyRetry: Task<Void, Never>?
         var openedAt: ContinuousClock.Instant?
     }
     private var connections: [String: TopicConnection] = [:]
@@ -164,7 +165,17 @@ final class NtfyManager: ObservableObject {
         authState = .authenticated(username: client.urlBuilder.configuration.auth == .none ? nil : account.username)
         accountKey = key
         resumeConnections()
-        for topic in viewModel.topics where topic.isConnected { flushReads(for: topic.id) }
+        for topic in viewModel.topics where topic.isConnected {
+            if let connection = connections[topic.id], historyFailures[topic.id] != nil,
+               connection.historyRetry == nil {
+                let generation = connection.generation
+                connections[topic.id]?.historyRetry = Task { [weak self] in
+                    await self?.catchUp(topic.id, generation: generation, delay: 1)
+                }
+            } else {
+                flushReads(for: topic.id)
+            }
+        }
     }
 
     private func loadSubscriptions(manual: Bool = false) async {
@@ -298,6 +309,7 @@ final class NtfyManager: ObservableObject {
     private func disconnect(from topic: String) {
         cancelReadSync(for: topic)
         guard let connection = connections.removeValue(forKey: topic) else { return }
+        connection.historyRetry?.cancel()
         connection.listener?.cancel()
         viewModel.updateConnectionState(.disconnected, for: topic)
     }
@@ -326,6 +338,8 @@ final class NtfyManager: ObservableObject {
                     return
                 } catch {
                     guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
+                    connections[topic]?.historyRetry?.cancel()
+                    connections[topic]?.historyRetry = nil
                     connections[topic]?.caughtUp = false
                     cancelReadSync(for: topic)
                     viewModel.updateConnectionState(.failed(NtfyError.describe(error)), for: topic)
@@ -345,11 +359,16 @@ final class NtfyManager: ObservableObject {
     }
 
     private func didOpen(_ topic: String, generation: UUID) async {
-        guard let httpClient, connections[topic]?.generation == generation else { return }
+        guard connections[topic]?.generation == generation else { return }
         connections[topic]?.openedAt = .now
         viewModel.updateConnectionState(.connected, for: topic)
         // Drain history before reading queued live frames. Both streams can contain the same event.
         // A live message must not advance the retry cursor past a gap in history.
+        await catchUp(topic, generation: generation, delay: 1)
+    }
+
+    private func catchUp(_ topic: String, generation: UUID, delay: Int) async {
+        guard !Task.isCancelled, let httpClient, connections[topic]?.generation == generation else { return }
         let since = viewModel.historyCursor(for: topic)
         do {
             for try await data in httpClient.streamMessages(topic: topic, since: since) {
@@ -359,12 +378,20 @@ final class NtfyManager: ObservableObject {
             guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
             viewModel.setRetryCursor(nil, for: topic)
             historyFailures.removeValue(forKey: topic)
+            connections[topic]?.historyRetry = nil
             connections[topic]?.caughtUp = true
             flushReads(for: topic)
         } catch {
             guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
             viewModel.setRetryCursor(since, for: topic)
             historyFailures[topic] = HistoryFailure(reason: NtfyError.describe(error))
+            // Keep consuming live frames while retrying the original history cursor.
+            connections[topic]?.historyRetry = nil
+            guard Self.retryable(error) else { return }
+            connections[topic]?.historyRetry = Task { [weak self] in
+                await Self.waitBeforeRetry(delay)
+                await self?.catchUp(topic, generation: generation, delay: min(delay * 2, 60))
+            }
         }
     }
 

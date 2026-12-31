@@ -26,13 +26,13 @@ enum NtfyCredentials {
         var errorDescription: String? {
             switch self {
             case .invalidServer:
-                return "Enter an HTTP or HTTPS server URL without a path, query or embedded credentials."
+                return String(localized: "Enter only the server URL, e.g. https://ntfy.sh")
             case .insecureServer:
-                return "Use HTTPS when sending a password or token."
+                return String(localized: "Passwords and tokens require HTTPS.")
             case .migrationRequired:
-                return "Re-enter your ntfy credentials and save them for the displayed server."
+                return String(localized: "Re-enter your credentials for this server.")
             case .keychain(let status):
-                return "Could not access ntfy credentials in Keychain (\(status))."
+                return String(localized: "Keychain error (\(String(status)))")
             }
         }
     }

@@ -68,6 +68,20 @@ enum OptionKeyAction: String, CaseIterable, Identifiable, Defaults.Serializable 
     var id: String { self.rawValue }
 }
 
+struct NtfyTopicPreferences: Codable, Equatable, Defaults.Serializable {
+    var muted = false
+    var sound = true
+    var minimumPriority = NtfyMessagePriority.small
+
+    func allows(_ message: NtfyMessage) -> Bool {
+        !muted && message.priority.rawValue >= minimumPriority.rawValue
+    }
+
+    static func key(account: String, topic: String) -> String {
+        "\(account.utf8.count):\(account)\(topic)"
+    }
+}
+
 enum NtfyAuthMethod: String, CaseIterable, Identifiable {
     case none = "None"
     case basic = "Basic"
@@ -156,6 +170,7 @@ extension Defaults.Keys {
     static let boringNtfy = Key<Bool>("boringNtfy", default: false)
     static let ntfyEnabledTopics = Key<[String: [String]]>("ntfyEnabledTopics", default: [:])
     static let ntfyServerURL = Key<String>("ntfyServerURL", default: "")
+    static let ntfyTopicPreferences = Key<[String: NtfyTopicPreferences]>("ntfyTopicPreferences", default: [:])
     static let ntfyPreviewSeconds = Key<Int>("ntfyPreviewSeconds", default: 3)
     static let ntfyEnableSneakPeek = Key<Bool>("ntfyEnableSneakPeek", default: false)
     static let ntfyNeedsCredentials = Key<Bool>("ntfyNeedsCredentials", default: false)

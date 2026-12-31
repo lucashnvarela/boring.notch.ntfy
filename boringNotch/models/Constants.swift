@@ -154,6 +154,7 @@ extension Defaults.Keys {
     
     // MARK: ntfy
     static let boringNtfy = Key<Bool>("boringNtfy", default: false)
+    static let ntfyEnabledTopics = Key<[String: [String]]>("ntfyEnabledTopics", default: [:])
     static let ntfyServerURL = Key<String>("ntfyServerURL", default: "")
     static let ntfyEnableSneakPeek = Key<Bool>("ntfyEnableSneakPeek", default: false)
     static let ntfyAuthentication = Key<NtfyAuthConfig>("ntfyAuthentication", default: .none)

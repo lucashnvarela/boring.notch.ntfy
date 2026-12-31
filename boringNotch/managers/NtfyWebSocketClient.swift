@@ -10,7 +10,7 @@ actor NtfyWebSocketClient {
 
     func run(
         request: URLRequest,
-        onOpen: @Sendable () async -> Void,
+        onOpen: @Sendable () async throws -> Void,
         onMessage: @Sendable (Data) async -> Void
     ) async throws {
         let socket = session.webSocketTask(with: request)
@@ -22,7 +22,16 @@ actor NtfyWebSocketClient {
             var opened = false
             while !Task.isCancelled {
                 let data: Data
-                switch try await socket.receive() {
+                let frame: URLSessionWebSocketTask.Message
+                do {
+                    frame = try await socket.receive()
+                } catch {
+                    if let response = socket.response as? HTTPURLResponse, response.statusCode >= 400 {
+                        throw NtfyError.httpError(response.statusCode)
+                    }
+                    throw error
+                }
+                switch frame {
                 case .data(let bytes): data = bytes
                 case .string(let text): data = Data(text.utf8)
                 @unknown default: continue
@@ -34,7 +43,7 @@ actor NtfyWebSocketClient {
                         throw NtfyError.invalidResponse
                     }
                     opened = true
-                    await onOpen()
+                    try await onOpen()
                 } else {
                     await onMessage(data)
                 }

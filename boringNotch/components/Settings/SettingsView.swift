@@ -869,7 +869,7 @@ struct Ntfy: View {
         Form {
             Section {
                 Toggle("Enable ntfy", isOn: $boringNtfy)
-                Toggle("Show sneak peak on new messages", isOn: $ntfyEnableSneakPeek)
+                Toggle("Show sneak peek on new messages", isOn: $ntfyEnableSneakPeek)
             } header: {
                 Text("General")
             }
@@ -981,8 +981,13 @@ struct Ntfy: View {
             }
 
             if let credentialError {
-                Text(credentialError)
-                    .foregroundStyle(.red)
+                Text(credentialError).foregroundStyle(.red)
+            } else if boringNtfy {
+                if case .failed(let reason) = manager.authState {
+                    Text(reason).foregroundStyle(.red)
+                } else if manager.authState == .unauthorized {
+                    Text(NtfyError.unauthorized.localizedDescription).foregroundStyle(.red)
+                }
             }
 
             if !viewModel.topics.isEmpty {
@@ -1047,6 +1052,17 @@ struct Ntfy: View {
                                 .disabled(topic.isDisabled && !boringNtfy)
                             }
                             .padding(.vertical, 4)
+                            if case .failed(let reason) = topic.connectionState {
+                                Text(reason)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else if topic.isConnected, let failure = manager.historyFailures[topic.id] {
+                                Text("History sync failed: \(failure.reason)")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                     }
                 } header: {

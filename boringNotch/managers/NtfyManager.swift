@@ -142,7 +142,7 @@ final class NtfyManager: ObservableObject {
                 return
             } catch {
                 guard !Task.isCancelled else { return }
-                authState = .failed(error.localizedDescription)
+                authState = .failed(NtfyError.describe(error))
                 guard Self.retryable(error) else { return }
                 await Self.waitBeforeRetry(delay)
                 delay = min(delay * 2, 60)
@@ -234,7 +234,7 @@ final class NtfyManager: ObservableObject {
                     return
                 } catch {
                     guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
-                    viewModel.updateConnectionState(.failed(error.localizedDescription), for: topic)
+                    viewModel.updateConnectionState(.failed(NtfyError.describe(error)), for: topic)
                     guard Self.retryable(error) else {
                         connections.removeValue(forKey: topic)
                         return
@@ -266,7 +266,7 @@ final class NtfyManager: ObservableObject {
             historyFailures.removeValue(forKey: topic)
         } catch {
             guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
-            historyFailures[topic] = HistoryFailure(since: since, reason: error.localizedDescription)
+            historyFailures[topic] = HistoryFailure(since: since, reason: NtfyError.describe(error))
         }
     }
 

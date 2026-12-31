@@ -58,6 +58,9 @@ actor NtfyWebSocketClient {
                 } catch {
                     if let heartbeatFailure { throw heartbeatFailure }
                     if let response = socket.response as? HTTPURLResponse, response.statusCode >= 400 {
+                        if response.statusCode == 401 || response.statusCode == 403 {
+                            throw NtfyError.unauthorized
+                        }
                         throw NtfyError.httpError(response.statusCode)
                     }
                     throw error

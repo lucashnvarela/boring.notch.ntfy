@@ -123,6 +123,7 @@
 		66C7C4532F9CEF0000F11857 /* NtfyHTTPClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C7C4432F9CEF0000F11857 /* NtfyHTTPClient.swift */; };
 		66C7C4542F9CEF0000F11857 /* NtfyWebSocketClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C7C4442F9CEF0000F11857 /* NtfyWebSocketClient.swift */; };
 		66C7C4562F9CEF0000F11857 /* NtfyNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C7C4462F9CEF0000F11857 /* NtfyNotifications.swift */; };
+		DACCA084ACDF42B8ACC41007 /* NtfyHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6CA40DE4F1948E9B2DAA23A /* NtfyHistory.swift */; };
 		66C7C4552F9CEF0000F11857 /* NtfyCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C7C4452F9CEF0000F11857 /* NtfyCredentials.swift */; };
 		66C7C43B2F9D000100F11857 /* Network.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 66C7C43A2F9D000100F11857 /* Network.framework */; };
 		9A0887322C7A693000C160EA /* TabButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A0887312C7A693000C160EA /* TabButton.swift */; };
@@ -308,6 +309,7 @@
 		66C7C4432F9CEF0000F11857 /* NtfyHTTPClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyHTTPClient.swift; sourceTree = "<group>"; };
 		66C7C4442F9CEF0000F11857 /* NtfyWebSocketClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyWebSocketClient.swift; sourceTree = "<group>"; };
 		66C7C4462F9CEF0000F11857 /* NtfyNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyNotifications.swift; sourceTree = "<group>"; };
+		A6CA40DE4F1948E9B2DAA23A /* NtfyHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyHistory.swift; sourceTree = "<group>"; };
 		66C7C4452F9CEF0000F11857 /* NtfyCredentials.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyCredentials.swift; sourceTree = "<group>"; };
 		66C7C43A2F9D000100F11857 /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
 		9A0887312C7A693000C160EA /* TabButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabButton.swift; sourceTree = "<group>"; };
@@ -549,6 +551,7 @@
 				66C7C4432F9CEF0000F11857 /* NtfyHTTPClient.swift */,
 				66C7C4442F9CEF0000F11857 /* NtfyWebSocketClient.swift */,
 				66C7C4462F9CEF0000F11857 /* NtfyNotifications.swift */,
+				A6CA40DE4F1948E9B2DAA23A /* NtfyHistory.swift */,
 				66C7C4452F9CEF0000F11857 /* NtfyCredentials.swift */,
 				11D58EA12E760AE100FA8377 /* ImageService.swift */,
 				F38DE6472D8243E2008B5C6D /* BatteryActivityManager.swift */,
@@ -1054,6 +1057,7 @@
 				66C7C4532F9CEF0000F11857 /* NtfyHTTPClient.swift in Sources */,
 				66C7C4542F9CEF0000F11857 /* NtfyWebSocketClient.swift in Sources */,
 				66C7C4562F9CEF0000F11857 /* NtfyNotifications.swift in Sources */,
+				DACCA084ACDF42B8ACC41007 /* NtfyHistory.swift in Sources */,
 				66C7C4552F9CEF0000F11857 /* NtfyCredentials.swift in Sources */,
 				1471639A2C5D35FF0068B555 /* MusicManager.swift in Sources */,
 				B1B112932C6A577E00093D8F /* MouseTracker.swift in Sources */,

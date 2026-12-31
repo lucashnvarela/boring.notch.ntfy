@@ -17,12 +17,32 @@ final class NtfyStateViewModel: ObservableObject {
 
     private init() {}
 
-    func subscribe(to topic: NtfyTopic) {
-        guard !topics.contains(where: { $0.id == topic.id }) else { return }
-        topics.append(topic)
+    private var historyAccount: String?
+
+    func restore(account: String, subscriptions: [NtfyTopic], enabled: Set<String>) async {
+        // A locked Keychain or unreadable archive must not block live delivery or
+        // allow a new, empty session to overwrite a recoverable archive.
+        let saved = try? await NtfyHistory.shared.load(account: account)
+        guard !Task.isCancelled else { return }
+        historyAccount = saved == nil ? nil : account
+        var seen = Set<String>()
+        topics = subscriptions.compactMap { subscription in
+            var topic = subscription
+            guard seen.insert(topic.id).inserted else { return nil }
+            if enabled.contains(topic.id) { topic.connectionState = .disconnected }
+            if let snapshot = saved?[topic.id] { topic.restore(snapshot) }
+            return topic
+        }
+    }
+
+    private func persist() {
+        guard let historyAccount else { return }
+        let snapshots = Dictionary(uniqueKeysWithValues: topics.map { ($0.id, $0.snapshot) })
+        NtfyHistory.shared.save(account: historyAccount, topics: snapshots)
     }
 
     func unsubscribeAll() {
+        historyAccount = nil
         topics.removeAll()
     }
 
@@ -31,17 +51,32 @@ final class NtfyStateViewModel: ObservableObject {
         topics[idx].connectionState = newState
     }
     
-    var connectedCount: Int {
-        topics.filter({ $0.connectionState == .connected }).count
+    var inboxTopics: [NtfyTopic] {
+        topics.filter { $0.isConnected || (!$0.isDisabled && !$0.messages.isEmpty) }
     }
 
     func apply(_ message: NtfyMessage) -> Bool {
         guard let index = topics.firstIndex(where: { $0.id == message.topic }) else { return false }
-        return topics[index].apply(message)
+        switch message.event {
+        case .message, .message_delete, .message_clear:
+            let inserted = topics[index].apply(message)
+            persist()
+            return inserted
+        default:
+            return false
+        }
     }
 
-    func lastEventID(for topic: String) -> String? {
-        topics.first(where: { $0.id == topic })?.lastEventID
+    func historyCursor(for topic: String) -> String {
+        guard let value = topics.first(where: { $0.id == topic }) else { return "12h" }
+        return value.retrySince ?? value.lastEventID ?? "12h"
+    }
+
+    func setRetryCursor(_ cursor: String?, for topic: String) {
+        guard let index = topics.firstIndex(where: { $0.id == topic }),
+              topics[index].retrySince != cursor else { return }
+        topics[index].retrySince = cursor
+        persist()
     }
 
     func present(_ messages: [NtfyMessage]?) {
@@ -66,7 +101,7 @@ final class NtfyStateViewModel: ObservableObject {
 
     func markAllRead(in topic: String?) {
         for index in topics.indices {
-            guard topics[index].isConnected, topic == nil || topics[index].id == topic else { continue }
+            guard !topics[index].isDisabled, topic == nil || topics[index].id == topic else { continue }
             var messages = topics[index].messages
             guard messages.contains(where: { !$0.isRead }) else { continue }
             for i in messages.indices { messages[i].isRead = true }
@@ -75,11 +110,11 @@ final class NtfyStateViewModel: ObservableObject {
     }
 
     func messages(from topic: String?) -> [NtfyMessage] {
-        guard let topic else { return topics.filter({ $0.connectionState == .connected }).flatMap(\.messages).sorted(by: { $0.time > $1.time }) }
+        guard let topic else { return inboxTopics.flatMap(\.messages).sorted(by: { $0.time > $1.time }) }
         return topics.first(where: { $0.id == topic })?.messages ?? []
     }
 
     var unreadCountAll: Int {
-        topics.filter({ $0.connectionState == .connected }).reduce(0) { $0 + $1.unreadCount }
+        inboxTopics.reduce(0) { $0 + $1.unreadCount }
     }
 }

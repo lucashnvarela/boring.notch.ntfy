@@ -31,7 +31,7 @@ struct NtfyView: View {
                         .foregroundColor(Color(white: 0.65))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            } else if tvm.connectedCount < 1 {
+            } else if tvm.inboxTopics.isEmpty {
                 VStack {
                     Text("No topic is currently connected")
                         .font(.subheadline)
@@ -46,7 +46,7 @@ struct NtfyView: View {
                     NtfyTopicsSidebar(
                         selectedTopic: $selectedTopic,
                         selectedMessageID: $selectedMessageID,
-                        topics: tvm.topics.filter({ $0.isConnected }),
+                        topics: tvm.inboxTopics,
                         unreadCountAll: tvm.unreadCountAll,
                         onSelect: { topic in
                             withAnimation(.smooth) {
@@ -73,7 +73,7 @@ struct NtfyView: View {
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 }
-                .onChange(of: tvm.topics.filter(\.isConnected).map(\.name)) { _, topics in
+                .onChange(of: tvm.inboxTopics.map(\.name)) { _, topics in
                     withAnimation(.smooth) {
                         if let topic = selectedTopic, !topics.contains(topic) {
                             selectedTopic = nil

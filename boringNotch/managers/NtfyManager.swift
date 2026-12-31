@@ -25,7 +25,6 @@ final class NtfyManager: ObservableObject {
     @Published private(set) var authState: AuthenticationState?
 
     struct HistoryFailure {
-        let since: String
         let reason: String
     }
     @Published private(set) var historyFailures: [String: HistoryFailure] = [:]
@@ -126,15 +125,13 @@ final class NtfyManager: ObservableObject {
                 let account = try await client.fetchAccount()
                 guard !Task.isCancelled, canConnect else { return }
 
+                let key = config.origin + "/" + account.username
+                let enabled = Set(Defaults[.ntfyEnabledTopics][key] ?? [])
+                await viewModel.restore(account: key, subscriptions: account.subscriptions ?? [], enabled: enabled)
+                guard !Task.isCancelled, canConnect else { return }
                 httpClient = client
                 authState = .authenticated
-                let key = config.origin + "/" + account.username
                 accountKey = key
-                let enabled = Set(Defaults[.ntfyEnabledTopics][key] ?? [])
-                for var topic in account.subscriptions ?? [] {
-                    if enabled.contains(topic.id) { topic.connectionState = .disconnected }
-                    viewModel.subscribe(to: topic)
-                }
                 resumeConnections()
                 return
             } catch NtfyError.unauthorized {
@@ -256,17 +253,19 @@ final class NtfyManager: ObservableObject {
         viewModel.updateConnectionState(.connected, for: topic)
         // Drain history before reading queued live frames. Both streams can contain the same event.
         // A live message must not advance the retry cursor past a gap in history.
-        let since = historyFailures[topic]?.since ?? viewModel.lastEventID(for: topic) ?? "12h"
+        let since = viewModel.historyCursor(for: topic)
         do {
             for try await data in httpClient.streamMessages(topic: topic, since: since) {
                 try Task.checkCancellation()
                 handleResponse(data, topic: topic, generation: generation)
             }
             guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
+            viewModel.setRetryCursor(nil, for: topic)
             historyFailures.removeValue(forKey: topic)
         } catch {
             guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
-            historyFailures[topic] = HistoryFailure(since: since, reason: NtfyError.describe(error))
+            viewModel.setRetryCursor(since, for: topic)
+            historyFailures[topic] = HistoryFailure(reason: NtfyError.describe(error))
         }
     }
 

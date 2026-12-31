@@ -90,7 +90,7 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? topic
         body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
         time = Date(timeIntervalSince1970: try c.decode(TimeInterval.self, forKey: .time))
-        priority = try c.decodeIfPresent(NtfyMessagePriority.self, forKey: .priority) ?? .low
+        priority = try c.decodeIfPresent(NtfyMessagePriority.self, forKey: .priority) ?? .medium
         event = try c.decode(NtfyMessageEvent.self, forKey: .event)
         click = try? c.decode(String.self, forKey: .click)
         // Skip malformed buttons without dropping the notification or its siblings.

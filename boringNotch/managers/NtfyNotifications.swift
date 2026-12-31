@@ -12,9 +12,15 @@ final class NtfyNotifications {
     private var worker: Task<Void, Never>?
     private var showingTopic: String?
 
-    func enqueue(_ message: NtfyMessage) {
+    private func preferences(account: String, topic: String) -> NtfyTopicPreferences {
+        let key = NtfyTopicPreferences.key(account: account, topic: topic)
+        return Defaults[.ntfyTopicPreferences][key] ?? NtfyTopicPreferences()
+    }
+
+    func enqueue(_ message: NtfyMessage, account: String) {
         guard Defaults[.ntfyEnableSneakPeek] else { return }
         let topic = message.topic
+        guard preferences(account: account, topic: topic).allows(message) else { return }
         if pending[topic] == nil { order.append(topic) }
         // Keep only IDs that still exist in the topic's bounded history.
         var ids = pending[topic] ?? []
@@ -22,7 +28,7 @@ final class NtfyNotifications {
         ids.insert(message.id)
         pending[topic] = ids
         guard worker == nil else { return }
-        worker = Task { [weak self] in await self?.drain() }
+        worker = Task { [weak self] in await self?.drain(account: account) }
     }
 
     func discard(_ topic: String) {
@@ -47,7 +53,7 @@ final class NtfyNotifications {
         viewModel.present(nil)
     }
 
-    private func drain() async {
+    private func drain(account: String) async {
         defer { if !Task.isCancelled { worker = nil } }
         while !order.isEmpty {
             // Fixed window from the first arrival. Later arrivals cannot reset the timer.
@@ -59,12 +65,15 @@ final class NtfyNotifications {
             let topic = order.removeFirst()
             guard let ids = pending.removeValue(forKey: topic),
                   Defaults[.boringNtfy], Defaults[.ntfyEnableSneakPeek] else { continue }
-            let unread = viewModel.messages(from: topic).filter { ids.contains($0.id) && !$0.isRead }
+            let settings = preferences(account: account, topic: topic)
+            let unread = viewModel.messages(from: topic).filter {
+                ids.contains($0.id) && !$0.isRead && settings.allows($0)
+            }
             guard !unread.isEmpty else { continue }
 
             showingTopic = topic
             viewModel.present(unread)
-            AudioPlayer().play(fileName: "ding", fileExtension: "mp3")
+            if settings.sound { AudioPlayer().play(fileName: "ding", fileExtension: "mp3") }
             let seconds = min(15, max(1, Defaults[.ntfyPreviewSeconds]))
             coordinator.toggleSneakPeek(status: true, type: .ntfy, duration: TimeInterval(seconds))
             // The coordinator schedules presentation on the main actor and owns the hide timer.

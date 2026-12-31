@@ -837,6 +837,40 @@ func lighterColor(from nsColor: NSColor, amount: CGFloat = 0.14) -> Color {
     return Color(red: Double(nr), green: Double(ng), blue: Double(nb), opacity: Double(a))
 }
 
+private struct NtfyTopicPreferencesMenu: View {
+    let account: String
+    let topic: String
+    @Default(.ntfyTopicPreferences) private var preferences
+
+    private var settings: Binding<NtfyTopicPreferences> {
+        let key = NtfyTopicPreferences.key(account: account, topic: topic)
+        return Binding(
+            get: { preferences[key] ?? NtfyTopicPreferences() },
+            set: { preferences[key] = $0 }
+        )
+    }
+
+    var body: some View {
+        Menu {
+            Toggle("Mute notifications", isOn: settings.muted)
+            Toggle("Play sound", isOn: settings.sound)
+                .disabled(settings.wrappedValue.muted)
+            Picker("Minimum priority", selection: settings.minimumPriority) {
+                ForEach(NtfyMessagePriority.allCases) { priority in
+                    Text(LocalizedStringKey(priority.label.capitalized)).tag(priority)
+                }
+            }
+            .disabled(settings.wrappedValue.muted)
+        } label: {
+            Image(systemName: settings.wrappedValue.muted ? "bell.slash" : "bell")
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Topic notification preferences")
+        .accessibilityLabel("Topic notification preferences")
+    }
+}
+
 struct Ntfy: View {
     @ObservedObject private var viewModel = NtfyStateViewModel.shared
     @ObservedObject private var manager = NtfyManager.shared
@@ -1051,6 +1085,9 @@ struct Ntfy: View {
                                 .frame(width: 100, alignment: .leading)
                                 .font(.callout)
                                 Spacer()
+                                if let account = manager.accountKey {
+                                    NtfyTopicPreferencesMenu(account: account, topic: topic.id)
+                                }
                                 Toggle("", isOn: Binding(
                                     get: { !topic.isDisabled },
                                     set: { manager.toggleConnection($0, for: topic.id) }

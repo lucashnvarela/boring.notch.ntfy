@@ -35,7 +35,7 @@ final class NtfyManager: ObservableObject {
     private let workspace = NSWorkspace.shared
     private let networkMonitor = NWPathMonitor()
     private var sleeping = false
-    private var accountKey: String?
+    @Published private(set) var accountKey: String?
     private var canConnect: Bool {
         Defaults[.boringNtfy] && !sleeping && networkStatus == .satisfied
     }
@@ -274,8 +274,8 @@ final class NtfyManager: ObservableObject {
         guard connections[topic]?.generation == generation else { return }
         guard let message = try? JSONDecoder().decode(NtfyMessage.self, from: data), message.topic == topic else { return }
 
-        if viewModel.apply(message) {
-            notifications.enqueue(message)
+        if viewModel.apply(message), let accountKey {
+            notifications.enqueue(message, account: accountKey)
         }
     }
 }

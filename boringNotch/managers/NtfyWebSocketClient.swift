@@ -20,7 +20,15 @@ actor NtfyWebSocketClient {
             let timeout = deadline(socket, seconds: 10)
             defer { timeout.cancel() }
             do {
-                try await socket.sendPing()
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    socket.sendPing { error in
+                        if let error {
+                            continuation.resume(throwing: error)
+                        } else {
+                            continuation.resume()
+                        }
+                    }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 if heartbeatFailure == nil { heartbeatFailure = URLError(.networkConnectionLost) }

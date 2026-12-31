@@ -18,7 +18,9 @@ final class NtfyHTTPClient {
         if let session {
             self.session = session
         } else {
-            let config = URLSessionConfiguration.default
+            let config = URLSessionConfiguration.ephemeral
+            config.urlCredentialStorage = nil
+            config.httpCookieStorage = nil
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
             config.urlCache = nil
             config.timeoutIntervalForRequest = 5

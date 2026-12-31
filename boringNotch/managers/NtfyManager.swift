@@ -30,7 +30,7 @@ final class NtfyManager: ObservableObject {
     private let networkMonitor = NWPathMonitor()
     private var resumeConnectionsWorkItem: DispatchWorkItem?
     private var sessionAuthTask: Task<Void, Never>?
-    private var httpClient: NtfyHTTPClient
+    private var httpClient: NtfyHTTPClient?
     private struct TopicConnection {
         let generation = UUID()
         var listener: Task<Void, Never>?
@@ -42,14 +42,9 @@ final class NtfyManager: ObservableObject {
     private var cancellables: Set<AnyCancellable> = []
 
     private init() {
-        httpClient = Self.makeClient()
         setupSettingsObserver()
         setupSystemStateObservers()
         setupMessagesQueue()
-    }
-
-    private static func makeClient() -> NtfyHTTPClient {
-        NtfyHTTPClient(baseURL: Defaults[.ntfyServerURL], auth: Defaults[.ntfyAuthentication])
     }
 
     private func setupSettingsObserver() {
@@ -152,7 +147,8 @@ final class NtfyManager: ObservableObject {
         suspendConnections()
         cancelMessagesQueue()
         viewModel.unsubscribeAll()
-        httpClient = Self.makeClient()
+        httpClient = nil
+        authState = nil
         startAuthSession()
     }
 
@@ -190,10 +186,14 @@ final class NtfyManager: ObservableObject {
         }
 
         do {
-            let account = try await httpClient.fetchAccount()
+            let server = Defaults[.ntfyServerURL]
+            let auth = try NtfyCredentials.load(server: server)
+            let client = NtfyHTTPClient(baseURL: try NtfyCredentials.canonicalServer(server), auth: auth)
+            let account = try await client.fetchAccount()
 
             guard !Task.isCancelled else { return }
 
+            httpClient = client
             authState = .authenticated
             account.subscriptions?.forEach { viewModel.subscribe(to: $0) }
         } catch NtfyError.unauthorized {
@@ -254,7 +254,7 @@ final class NtfyManager: ObservableObject {
     }
 
     private func connect(to topic: String) {
-        guard Defaults[.boringNtfy], networkStatus == .satisfied else { return }
+        guard let httpClient, Defaults[.boringNtfy], networkStatus == .satisfied else { return }
         disconnect(from: topic)
         let connection = TopicConnection()
         let generation = connection.generation
@@ -281,7 +281,7 @@ final class NtfyManager: ObservableObject {
     }
 
     private func didOpen(_ topic: String, generation: UUID) async {
-        guard connections[topic]?.generation == generation else { return }
+        guard let httpClient, connections[topic]?.generation == generation else { return }
         viewModel.updateConnectionState(.connected, for: topic)
         // Drain history before reading queued live frames. Both streams can contain the same event.
         let since = viewModel.lastEventID(for: topic) ?? "12h"

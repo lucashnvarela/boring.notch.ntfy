@@ -841,9 +841,9 @@ struct Ntfy: View {
     @ObservedObject private var viewModel = NtfyStateViewModel.shared
     @ObservedObject private var manager = NtfyManager.shared
     @Default(.boringNtfy) private var boringNtfy
-    @Default(.ntfyServerURL) private var ntfyServerURL
     @Default(.ntfyEnableSneakPeek) private var ntfyEnableSneakPeek
-    @Default(.ntfyAuthentication) private var ntfyAuthentication
+    @State private var serverURL = ""
+    @State private var credentialError: String?
 
     @State private var authMethod: NtfyAuthMethod = .none
     @State private var authUsername: String = ""
@@ -878,7 +878,16 @@ struct Ntfy: View {
                 HStack {
                     Text("Server URL")
                     Spacer()
-                    TextField("", text: $ntfyServerURL, prompt: Text("https://ntfy.sh"))
+                    TextField("", text: Binding(
+                        get: { serverURL },
+                        set: { value in
+                            serverURL = value
+                            authUsername = ""
+                            authPassword = ""
+                            authToken = ""
+                            credentialError = nil
+                        }
+                    ), prompt: Text("https://ntfy.sh"))
                         .textFieldStyle(.roundedBorder)
                         .labelsHidden()
                         .frame(width: 240)
@@ -887,19 +896,6 @@ struct Ntfy: View {
                 Picker("Method", selection: $authMethod) {
                     ForEach(NtfyAuthMethod.allCases) { method in
                         Text(method.rawValue).tag(method)
-                    }
-                }
-                .onAppear {
-                    switch ntfyAuthentication {
-                    case .none:
-                        authMethod = .none
-                    case let .basic(username, password):
-                        authMethod = .basic
-                        authUsername = username
-                        authPassword = password
-                    case let .token(token):
-                        authMethod = .token
-                        authToken = token
                     }
                 }
 
@@ -961,22 +957,32 @@ struct Ntfy: View {
                     }
                     .font(.callout)
                     Spacer()
-                    Button {
+                    Button("Save and connect") {
+                        let auth: NtfyAuthConfig
                         switch authMethod {
                         case .none:
-                            ntfyAuthentication = .none
+                            auth = .none
                         case .basic:
-                            ntfyAuthentication = .basic(username: authUsername, password: authPassword)
+                            auth = .basic(username: authUsername, password: authPassword)
                         case .token:
-                            ntfyAuthentication = .token(authToken)
+                            auth = .token(authToken)
                         }
-                        manager.restartSession()
-                    } label: {
-                        Image(systemName: "arrow.counterclockwise")
+                        do {
+                            try NtfyCredentials.save(server: serverURL, auth: auth)
+                            serverURL = Defaults[.ntfyServerURL]
+                            credentialError = nil
+                            manager.restartSession()
+                        } catch {
+                            credentialError = error.localizedDescription
+                        }
                     }
-                    .buttonStyle(PlainButtonStyle())
                     .disabled(!boringNtfy || !isAuthValid)
                 }
+            }
+
+            if let credentialError {
+                Text(credentialError)
+                    .foregroundStyle(.red)
             }
 
             if !viewModel.topics.isEmpty {
@@ -1049,6 +1055,30 @@ struct Ntfy: View {
             }
         }
         .navigationTitle("Ntfy")
+        .onAppear {
+            serverURL = Defaults[.ntfyServerURL]
+            authMethod = .none
+            authUsername = ""
+            authPassword = ""
+            authToken = ""
+            guard !serverURL.isEmpty else { return }
+            do {
+                switch try NtfyCredentials.load(server: serverURL) {
+                case .none:
+                    authMethod = .none
+                case let .basic(username, password):
+                    authMethod = .basic
+                    authUsername = username
+                    authPassword = password
+                case let .token(token):
+                    authMethod = .token
+                    authToken = token
+                }
+                credentialError = nil
+            } catch {
+                credentialError = error.localizedDescription
+            }
+        }
     }
 }
 

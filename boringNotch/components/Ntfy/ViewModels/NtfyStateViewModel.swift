@@ -96,17 +96,20 @@ final class NtfyStateViewModel: ObservableObject {
 
     func markRead(_ message: NtfyMessage) {
         guard let idx = topics.firstIndex(where: { $0.id == message.topic }) else { return }
-        topics[idx].markRead(message)
+        if topics[idx].markRead(message) { persist() }
     }
 
     func markAllRead(in topic: String?) {
+        var changed = false
         for index in topics.indices {
             guard !topics[index].isDisabled, topic == nil || topics[index].id == topic else { continue }
             var messages = topics[index].messages
             guard messages.contains(where: { !$0.isRead }) else { continue }
             for i in messages.indices { messages[i].isRead = true }
             topics[index].messages = messages
+            changed = true
         }
+        if changed { persist() }
     }
 
     func messages(from topic: String?) -> [NtfyMessage] {

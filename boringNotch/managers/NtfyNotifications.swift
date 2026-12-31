@@ -65,9 +65,10 @@ final class NtfyNotifications {
             showingTopic = topic
             viewModel.present(unread)
             AudioPlayer().play(fileName: "ding", fileExtension: "mp3")
-            coordinator.toggleSneakPeek(status: true, type: .ntfy, duration: 3)
+            let seconds = min(15, max(1, Defaults[.ntfyPreviewSeconds]))
+            coordinator.toggleSneakPeek(status: true, type: .ntfy, duration: TimeInterval(seconds))
             // The coordinator schedules presentation on the main actor and owns the hide timer.
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             guard !Task.isCancelled else { return }
             dismiss()
         }

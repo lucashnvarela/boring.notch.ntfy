@@ -841,6 +841,7 @@ struct Ntfy: View {
     @ObservedObject private var viewModel = NtfyStateViewModel.shared
     @ObservedObject private var manager = NtfyManager.shared
     @Default(.boringNtfy) private var boringNtfy
+    @Default(.ntfyPreviewSeconds) private var previewSeconds
     @Default(.ntfyEnableSneakPeek) private var ntfyEnableSneakPeek
     @State private var serverURL = ""
     @State private var credentialError: String?
@@ -870,6 +871,12 @@ struct Ntfy: View {
             Section {
                 Toggle("Enable ntfy", isOn: $boringNtfy)
                 Toggle("Show sneak peek on new messages", isOn: $ntfyEnableSneakPeek)
+                Stepper(value: $previewSeconds, in: 1...15) {
+                    LabeledContent("Preview duration") {
+                        Text("\(previewSeconds) s").monospacedDigit()
+                    }
+                }
+                .disabled(!ntfyEnableSneakPeek)
             } header: {
                 Text("General")
             }

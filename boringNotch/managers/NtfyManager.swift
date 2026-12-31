@@ -185,6 +185,13 @@ final class NtfyManager: ObservableObject {
         }
     }
 
+    func clearAllHistory(account: String) {
+        guard account == accountKey, viewModel.historyAccount == account else { return }
+        notifications.cancel()
+        historyFailures.removeAll()
+        viewModel.clearAllHistory()
+    }
+
     func clearHistory(for topic: String, account: String) {
         guard account == accountKey, viewModel.historyAccount == account else { return }
         notifications.discard(topic)

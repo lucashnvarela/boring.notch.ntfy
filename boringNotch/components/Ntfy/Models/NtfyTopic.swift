@@ -12,6 +12,10 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     let displayName: String?
     var connectionState: NtfyConnectionState
     var messages: [NtfyMessage]
+    private(set) var lastEventID: String?
+    private var lastEventTime: Date?
+    private var sequenceTimes: [String: Date] = [:]
+    private var recentEventIDs: [String] = []
 
     enum CodingKeys: String, CodingKey {
         case name = "topic"
@@ -34,13 +38,53 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         messages.filter({ !$0.isRead }).count
     }
 
-    mutating func insertMessage(_ message: NtfyMessage) {
-        guard !messages.contains(where: { $0.id == message.id }) else { return }
+    /// Applies a server event and returns whether it inserted a notification.
+    @discardableResult
+    mutating func apply(_ event: NtfyMessage) -> Bool {
+        guard event.topic == name else { return false }
+        switch event.event {
+        case .message, .message_clear, .message_delete:
+            break
+        default:
+            return false
+        }
+        guard !recentEventIDs.contains(event.id),
+              !messages.contains(where: { $0.id == event.id }) else { return false }
+        recentEventIDs.append(event.id)
+        if recentEventIDs.count > 512 { recentEventIDs.removeFirst() }
 
-        let insertAt = messages.firstIndex(where: { $0.time < message.time }) ?? messages.count
-        messages.insert(message, at: insertAt)
+        if lastEventTime.map({ event.time >= $0 }) ?? true {
+            lastEventTime = event.time
+            lastEventID = event.id
+        }
 
-        if messages.count > 50 { messages.removeLast() }
+        // Keep the latest action even after deletion, so older history cannot revive it.
+        if let previous = sequenceTimes[event.sequenceKey], previous > event.time {
+            return false
+        }
+        sequenceTimes[event.sequenceKey] = event.time
+        if sequenceTimes.count > 512,
+           let oldest = sequenceTimes.min(by: { $0.value < $1.value })?.key {
+            sequenceTimes.removeValue(forKey: oldest)
+        }
+
+        switch event.event {
+        case .message:
+            messages.removeAll { $0.sequenceKey == event.sequenceKey }
+            let insertAt = messages.firstIndex(where: { $0.time < event.time }) ?? messages.count
+            messages.insert(event, at: insertAt)
+            if messages.count > 50 { messages.removeLast() }
+            return messages.contains { $0.id == event.id }
+        case .message_clear:
+            for index in messages.indices where messages[index].sequenceKey == event.sequenceKey {
+                messages[index].isRead = true
+            }
+        case .message_delete:
+            messages.removeAll { $0.sequenceKey == event.sequenceKey }
+        default:
+            break
+        }
+        return false
     }
 
     mutating func markRead(_ message: NtfyMessage) {

@@ -34,7 +34,6 @@ final class NtfyManager: ObservableObject {
     private struct TopicConnection {
         let generation = UUID()
         var listener: Task<Void, Never>?
-        var sync: Task<Void, Never>?
     }
     private var connections: [String: TopicConnection] = [:]
     private var messagesQueue: [NtfyMessage] = []
@@ -129,10 +128,10 @@ final class NtfyManager: ObservableObject {
             guard let topic = messagesQueue.first?.topic else { break }
             let batch = messagesQueue.filter { $0.topic == topic }
 
-            viewModel.commitBatch(batch)
+            let shouldNotify = viewModel.commitBatch(batch)
             messagesQueue.removeAll { $0.topic == topic }
 
-            if Defaults[.ntfyEnableSneakPeek] { await showSneakPeek() }
+            if shouldNotify && Defaults[.ntfyEnableSneakPeek] { await showSneakPeek() }
         }
     }
 
@@ -251,7 +250,6 @@ final class NtfyManager: ObservableObject {
     private func disconnect(from topic: String) {
         guard let connection = connections.removeValue(forKey: topic) else { return }
         connection.listener?.cancel()
-        connection.sync?.cancel()
         viewModel.updateConnectionState(.disconnected, for: topic)
     }
 
@@ -282,20 +280,11 @@ final class NtfyManager: ObservableObject {
         }
     }
 
-    private func didOpen(_ topic: String, generation: UUID) {
+    private func didOpen(_ topic: String, generation: UUID) async {
         guard connections[topic]?.generation == generation else { return }
         viewModel.updateConnectionState(.connected, for: topic)
-        connections[topic]?.sync = Task { [weak self] in
-            await self?.syncMessages(for: topic, generation: generation)
-        }
-    }
-
-    private func syncMessages(for topic: String, generation: UUID) async {
-        guard connections[topic]?.generation == generation else { return }
-
-        let latestMessageID = viewModel.messages(from: topic).first?.id
-        let since = latestMessageID ?? "12h"
-
+        // Drain history before reading queued live frames. Both streams can contain the same event.
+        let since = viewModel.lastEventID(for: topic) ?? "12h"
         do {
             for try await data in httpClient.streamMessages(topic: topic, since: since) {
                 guard !Task.isCancelled else { return }
@@ -312,7 +301,7 @@ final class NtfyManager: ObservableObject {
         guard let message = try? JSONDecoder().decode(NtfyMessage.self, from: data), message.topic == topic else { return }
 
         switch message.event {
-        case .message:
+        case .message, .message_clear, .message_delete:
             messagesQueue.append(message)
             flushSignal.send()
         default:

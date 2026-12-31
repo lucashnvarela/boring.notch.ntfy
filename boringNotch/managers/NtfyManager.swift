@@ -24,6 +24,12 @@ final class NtfyManager: ObservableObject {
     @Published private(set) var networkStatus: NWPath.Status?
     @Published private(set) var authState: AuthenticationState?
 
+    struct HistoryFailure {
+        let since: String
+        let reason: String
+    }
+    @Published private(set) var historyFailures: [String: HistoryFailure] = [:]
+
     private let viewModel = NtfyStateViewModel.shared
     private let notifications = NtfyNotifications()
     private let workspace = NSWorkspace.shared
@@ -103,6 +109,7 @@ final class NtfyManager: ObservableObject {
         notifications.cancel()
         viewModel.unsubscribeAll()
         httpClient = nil
+        historyFailures.removeAll()
         accountKey = nil
         authState = nil
         resumeConnections()
@@ -138,10 +145,16 @@ final class NtfyManager: ObservableObject {
                 guard !Task.isCancelled else { return }
                 authState = .failed(error.localizedDescription)
                 guard Self.retryable(error) else { return }
-                try? await Task.sleep(for: .seconds(delay))
+                await Self.waitBeforeRetry(delay)
                 delay = min(delay * 2, 60)
             }
         }
+    }
+
+    private static func waitBeforeRetry(_ ceiling: Int) async {
+        // Spread reconnects across the upper half of the backoff window.
+        let milliseconds = Int.random(in: (ceiling * 500)...(ceiling * 1000))
+        try? await Task.sleep(for: .milliseconds(milliseconds))
     }
 
     private static func retryable(_ error: Error) -> Bool {
@@ -215,7 +228,7 @@ final class NtfyManager: ObservableObject {
                     let request = try httpClient.urlBuilder.webSocketRequest(topic: topic)
                     let client = NtfyWebSocketClient(session: httpClient.sharedSession)
                     try await client.run(request: request) { [weak self] in
-                        try await self?.didOpen(topic, generation: generation)
+                        await self?.didOpen(topic, generation: generation)
                     } onMessage: { [weak self] data in
                         await self?.handleResponse(data, topic: topic, generation: generation)
                     }
@@ -231,22 +244,30 @@ final class NtfyManager: ObservableObject {
                         delay = 1
                     }
                     connections[topic]?.openedAt = nil
-                    try? await Task.sleep(for: .seconds(delay))
+                    await Self.waitBeforeRetry(delay)
                     delay = min(delay * 2, 60)
                 }
             }
         }
     }
 
-    private func didOpen(_ topic: String, generation: UUID) async throws {
+    private func didOpen(_ topic: String, generation: UUID) async {
         guard let httpClient, connections[topic]?.generation == generation else { return }
         connections[topic]?.openedAt = .now
         viewModel.updateConnectionState(.connected, for: topic)
         // Drain history before reading queued live frames. Both streams can contain the same event.
-        let since = viewModel.lastEventID(for: topic) ?? "12h"
-        for try await data in httpClient.streamMessages(topic: topic, since: since) {
-            try Task.checkCancellation()
-            handleResponse(data, topic: topic, generation: generation)
+        // A live message must not advance the retry cursor past a gap in history.
+        let since = historyFailures[topic]?.since ?? viewModel.lastEventID(for: topic) ?? "12h"
+        do {
+            for try await data in httpClient.streamMessages(topic: topic, since: since) {
+                try Task.checkCancellation()
+                handleResponse(data, topic: topic, generation: generation)
+            }
+            guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
+            historyFailures.removeValue(forKey: topic)
+        } catch {
+            guard !Task.isCancelled, connections[topic]?.generation == generation else { return }
+            historyFailures[topic] = HistoryFailure(since: since, reason: error.localizedDescription)
         }
     }
 

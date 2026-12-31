@@ -3,6 +3,32 @@ import Foundation
 /// A single connection attempt. Its owner cancels the enclosing task to close the socket.
 actor NtfyWebSocketClient {
     private let session: URLSession
+    private var heartbeatFailure: URLError?
+
+    private func deadline(_ socket: URLSessionWebSocketTask, seconds: Int) -> Task<Void, Never> {
+        Task {
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            guard !Task.isCancelled else { return }
+            heartbeatFailure = URLError(.timedOut)
+            socket.cancel(with: .goingAway, reason: nil)
+        }
+    }
+
+    private func heartbeat(_ socket: URLSessionWebSocketTask) async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            let timeout = deadline(socket, seconds: 10)
+            defer { timeout.cancel() }
+            do {
+                try await socket.sendPing()
+            } catch {
+                guard !Task.isCancelled else { return }
+                if heartbeatFailure == nil { heartbeatFailure = URLError(.networkConnectionLost) }
+                socket.cancel(with: .goingAway, reason: nil)
+                return
+            }
+        }
+    }
 
     init(session: URLSession) {
         self.session = session
@@ -10,14 +36,18 @@ actor NtfyWebSocketClient {
 
     func run(
         request: URLRequest,
-        onOpen: @Sendable () async throws -> Void,
+        onOpen: @Sendable () async -> Void,
         onMessage: @Sendable (Data) async -> Void
     ) async throws {
         let socket = session.webSocketTask(with: request)
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             socket.resume()
-            defer { socket.cancel(with: .goingAway, reason: nil) }
+            var monitor = deadline(socket, seconds: 15)
+            defer {
+                monitor.cancel()
+                socket.cancel(with: .goingAway, reason: nil)
+            }
 
             var opened = false
             while !Task.isCancelled {
@@ -26,11 +56,13 @@ actor NtfyWebSocketClient {
                 do {
                     frame = try await socket.receive()
                 } catch {
+                    if let heartbeatFailure { throw heartbeatFailure }
                     if let response = socket.response as? HTTPURLResponse, response.statusCode >= 400 {
                         throw NtfyError.httpError(response.statusCode)
                     }
                     throw error
                 }
+                if let heartbeatFailure { throw heartbeatFailure }
                 switch frame {
                 case .data(let bytes): data = bytes
                 case .string(let text): data = Data(text.utf8)
@@ -43,7 +75,9 @@ actor NtfyWebSocketClient {
                         throw NtfyError.invalidResponse
                     }
                     opened = true
-                    try await onOpen()
+                    monitor.cancel()
+                    monitor = Task { await heartbeat(socket) }
+                    await onOpen()
                 } else {
                     await onMessage(data)
                 }

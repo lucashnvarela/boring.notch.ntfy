@@ -61,6 +61,8 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     let event: NtfyMessageEvent
     var isRead: Bool
 
+    var sequenceKey: String { sequenceID ?? id }
+
     enum CodingKeys: String, CodingKey {
         case id, topic, title, time, priority, event
         case sequenceID = "sequence_id"

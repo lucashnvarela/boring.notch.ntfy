@@ -92,6 +92,10 @@ struct NtfySettingsView: View {
                     } else {
                         emptyTopics
                     }
+                    if let reason = manager.refreshFailure {
+                        Text("Topic refresh failed: \(reason)")
+                            .foregroundStyle(.orange)
+                    }
                     if let account = manager.accountKey, let reason = history.errors[account] {
                         Text("Local message history unavailable: \(reason)")
                             .foregroundStyle(.orange)

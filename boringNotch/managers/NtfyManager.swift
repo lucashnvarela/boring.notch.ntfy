@@ -22,6 +22,7 @@ final class NtfyManager: ObservableObject {
     static let shared = NtfyManager()
 
     @Published private(set) var networkStatus: NWPath.Status?
+    @Published private(set) var refreshFailure: String?
     @Published private(set) var authState: AuthenticationState?
 
     struct HistoryFailure {
@@ -140,6 +141,7 @@ final class NtfyManager: ObservableObject {
         httpClient = nil
         historyFailures.removeAll()
         accountKey = nil
+        refreshFailure = nil
         authState = nil
     }
 
@@ -157,11 +159,13 @@ final class NtfyManager: ObservableObject {
             }
             viewModel.updateSubscriptions(subscriptions, enabled: enabled)
         } else {
-            if httpClient != nil { resetAccount() }
+            if accountKey != nil { resetAccount() }
             await viewModel.restore(account: key, subscriptions: subscriptions, enabled: enabled)
             guard !Task.isCancelled, canConnect else { return }
         }
         httpClient = client
+        refreshFailure = nil
+        readSync.accountValidated()
         authState = .authenticated(username: client.urlBuilder.configuration.auth == .none ? nil : account.username)
         accountKey = key
         resumeConnections()
@@ -190,10 +194,20 @@ final class NtfyManager: ObservableObject {
                 await activate(client: client, account: account)
                 return
             } catch NtfyError.unauthorized {
-                if !Task.isCancelled { authState = .unauthorized }
+                guard !Task.isCancelled else { return }
+                refreshFailure = nil
+                authState = .unauthorized
+                // Keep cached history available, but stop using rejected credentials.
+                for topic in Array(connections.keys) { disconnect(from: topic) }
+                httpClient = nil
+                notifications.cancel()
                 return
             } catch {
                 guard !Task.isCancelled else { return }
+                if manual, accountKey != nil {
+                    refreshFailure = NtfyError.describe(error)
+                    return
+                }
                 authState = .failed(NtfyError.describe(error))
                 guard !manual, Self.retryable(error) else { return }
                 await Self.waitBeforeRetry(delay)

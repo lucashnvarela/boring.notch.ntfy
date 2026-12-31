@@ -256,9 +256,8 @@ private struct NtfyMessageDetail: View {
                 Text(message.title)
                     .font(.headline)
                     .foregroundStyle(.white)
-                Text(message.body)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                NtfyMessageBody(message: message)
+                    .id(message.id)
                 HStack {
                     Text("topic")
                         .font(.caption)

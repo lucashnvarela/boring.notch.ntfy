@@ -27,15 +27,29 @@ final class NtfyStateViewModel: ObservableObject {
         let saved = try? await NtfyHistory.shared.load(account: account)
         guard !Task.isCancelled else { return }
         historyAccount = saved == nil ? nil : account
+        inactiveHistory = saved ?? [:]
+        updateSubscriptions(subscriptions, enabled: enabled)
+    }
+
+    func updateSubscriptions(_ subscriptions: [NtfyTopic], enabled: Set<String>) {
+        let previous = Dictionary(uniqueKeysWithValues: topics.map { ($0.id, $0) })
+        let current = Set(subscriptions.map(\.id))
+        for topic in topics where !current.contains(topic.id) {
+            inactiveHistory[topic.id] = topic.snapshot
+        }
         var seen = Set<String>()
         topics = subscriptions.compactMap { subscription in
             var topic = subscription
             guard seen.insert(topic.id).inserted else { return nil }
+            if let existing = previous[topic.id] {
+                topic.restore(existing.snapshot)
+                topic.connectionState = existing.connectionState
+                return topic
+            }
             if enabled.contains(topic.id) { topic.connectionState = .disconnected }
-            if let snapshot = saved?[topic.id] { topic.restore(snapshot) }
+            if let snapshot = inactiveHistory.removeValue(forKey: topic.id) { topic.restore(snapshot) }
             return topic
         }
-        inactiveHistory = saved?.filter { !seen.contains($0.key) } ?? [:]
     }
 
     private func persist(immediately: Bool = false) {

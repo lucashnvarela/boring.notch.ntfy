@@ -14,6 +14,19 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     var messages: [NtfyMessage]
     private(set) var lastEventID: String?
     private var lastEventTime: Date?
+    struct PendingRead: Codable, Equatable, Sendable {
+        let id: String
+        let sequence: String
+        let time: Date
+
+        init(_ message: NtfyMessage) {
+            id = message.id
+            sequence = message.sequenceKey
+            time = message.time
+        }
+    }
+
+    var pendingReads: [PendingRead] = []
     private var sequenceTimes: [String: Date] = [:]
     private var recentEventIDs: [String] = []
     private var clearBoundary: ClearBoundary?
@@ -47,7 +60,9 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         let messages: [NtfyMessage]
         // Keep local read flags separate from publisher-controlled wire fields.
         let readIDs: Set<String>?
+        // Older archives tied pending work to the retained message IDs.
         var pendingReadIDs: Set<String>? = nil
+        var pendingReads: [PendingRead]? = nil
         let lastEventID: String?
         let lastEventTime: Date?
         let sequenceTimes: [String: Date]
@@ -75,7 +90,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
 
     var snapshot: Snapshot {
         Snapshot(messages: messages, readIDs: Set(messages.filter(\.isRead).map(\.id)),
-                 pendingReadIDs: Set(messages.filter(\.pendingReadSync).map(\.id)),
+                 pendingReads: pendingReads,
                  lastEventID: lastEventID, lastEventTime: lastEventTime,
                  sequenceTimes: sequenceTimes, recentEventIDs: recentEventIDs, retrySince: retrySince,
                  clearBoundary: clearBoundary)
@@ -85,10 +100,12 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         let topic = name
         messages = Array(snapshot.messages.lazy.filter { $0.topic == topic }.prefix(50))
         let read = snapshot.readIDs ?? []
-        let pending = snapshot.pendingReadIDs ?? []
+        let legacy = snapshot.pendingReadIDs ?? []
+        pendingReads = snapshot.pendingReads ?? messages.filter {
+            read.contains($0.id) && legacy.contains($0.id)
+        }.map(PendingRead.init)
         for i in messages.indices {
             messages[i].isRead = read.contains(messages[i].id)
-            messages[i].pendingReadSync = messages[i].isRead && pending.contains(messages[i].id)
         }
         lastEventID = snapshot.lastEventID
         lastEventTime = snapshot.lastEventTime
@@ -140,6 +157,11 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
             sequenceTimes.removeValue(forKey: oldest)
         }
 
+        // Ignore a replay of an evicted original. A newer revision supersedes its pending read.
+        if let pending = pendingReads.first(where: { $0.sequence == event.sequenceKey }) {
+            guard pending.id != event.id, pending.time <= event.time else { return false }
+            pendingReads.removeAll { $0.sequence == event.sequenceKey }
+        }
         switch event.event {
         case .message:
             messages.removeAll { $0.sequenceKey == event.sequenceKey }
@@ -150,7 +172,6 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         case .message_clear:
             for index in messages.indices where messages[index].sequenceKey == event.sequenceKey {
                 messages[index].isRead = true
-                messages[index].pendingReadSync = false
             }
         case .message_delete:
             messages.removeAll { $0.sequenceKey == event.sequenceKey }
@@ -163,7 +184,7 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
     mutating func markRead(_ message: NtfyMessage) -> Bool {
         guard let idx = messages.firstIndex(where: { $0.id == message.id }), !messages[idx].isRead else { return false }
         messages[idx].isRead = true
-        messages[idx].pendingReadSync = true
+        pendingReads.append(PendingRead(messages[idx]))
         return true
     }
 }

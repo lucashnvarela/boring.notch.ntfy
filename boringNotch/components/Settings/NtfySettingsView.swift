@@ -55,6 +55,7 @@ private struct NtfyFailureStatus: View {
 struct NtfySettingsView: View {
     @ObservedObject private var viewModel = NtfyStateViewModel.shared
     @ObservedObject private var manager = NtfyManager.shared
+    @ObservedObject private var readSync = NtfyManager.shared.readSync
     @ObservedObject private var history = NtfyHistory.shared
     @Default(.boringNtfy) private var boringNtfy
     @Default(.ntfyPreviewSeconds) private var previewSeconds
@@ -189,7 +190,7 @@ struct NtfySettingsView: View {
                     .gridColumnAlignment(.trailing)
                 }
                 .padding(.vertical, 4)
-                if let reason = manager.readSyncFailures[topic.id] {
+                if let reason = readSync.failures[topic.id] {
                     Text("Read sync failed: \(reason)")
                         .font(.caption)
                         .foregroundStyle(.orange)

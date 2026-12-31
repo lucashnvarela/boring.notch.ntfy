@@ -136,10 +136,14 @@ final class NtfyStateViewModel: ObservableObject {
         NtfyManager.shared.flushReads(for: message.topic)
     }
 
+    func nextPendingRead(for topic: String) -> NtfyTopic.PendingRead? {
+        topics.first { $0.id == topic }?.pendingReads.first
+    }
+
     func finishReadSync(topic: String, id: String) {
         guard let index = topics.firstIndex(where: { $0.id == topic }),
-              let row = topics[index].messages.firstIndex(where: { $0.id == id && $0.pendingReadSync }) else { return }
-        topics[index].messages[row].pendingReadSync = false
+              let row = topics[index].pendingReads.firstIndex(where: { $0.id == id }) else { return }
+        topics[index].pendingReads.remove(at: row)
         persist()
     }
 
@@ -152,7 +156,7 @@ final class NtfyStateViewModel: ObservableObject {
             let name = topics[index].id
             for i in messages.indices where !messages[i].isRead {
                 messages[i].isRead = true
-                messages[i].pendingReadSync = true
+                topics[index].pendingReads.append(NtfyTopic.PendingRead(messages[i]))
             }
             topics[index].messages = messages
             NtfyManager.shared.flushReads(for: name)

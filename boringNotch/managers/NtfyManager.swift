@@ -29,8 +29,7 @@ final class NtfyManager: ObservableObject {
     }
     @Published private(set) var historyFailures: [String: HistoryFailure] = [:]
 
-    @Published private(set) var readSyncFailures: [String: String] = [:]
-    private var readTasks: [String: Task<Void, Never>] = [:]
+    let readSync = NtfyReadSync(viewModel: .shared)
 
     private let viewModel = NtfyStateViewModel.shared
     private let notifications = NtfyNotifications()
@@ -202,13 +201,13 @@ final class NtfyManager: ObservableObject {
         }
     }
 
-    private static func waitBeforeRetry(_ ceiling: Int) async {
+    static func waitBeforeRetry(_ ceiling: Int) async {
         // Spread reconnects across the upper half of the backoff window.
         let milliseconds = Int.random(in: (ceiling * 500)...(ceiling * 1000))
         try? await Task.sleep(for: .milliseconds(milliseconds))
     }
 
-    private static func retryable(_ error: Error) -> Bool {
+    static func retryable(_ error: Error) -> Bool {
         if case NtfyError.httpError(let code) = error { return code == 429 || code >= 500 }
         guard let transport = error as? URLError else { return false }
         switch transport.code {
@@ -240,51 +239,22 @@ final class NtfyManager: ObservableObject {
         }
     }
 
-    private func cancelReadSync(for topic: String) {
-        readTasks.removeValue(forKey: topic)?.cancel()
-        readSyncFailures.removeValue(forKey: topic)
-    }
-
-    // Drain in order only after history catches up. A newer message can reuse a sequence.
     func flushReads(for topic: String) {
-        guard readTasks[topic] == nil, canConnect, let httpClient,
-              connections[topic]?.caughtUp == true,
-              viewModel.messages(from: topic).contains(where: \.pendingReadSync) else { return }
-        readTasks[topic] = Task {
-            defer {
-                if !Task.isCancelled { readTasks.removeValue(forKey: topic) }
-            }
-            var backoff = 2
-            while !Task.isCancelled, canConnect,
-                  let message = viewModel.messages(from: topic).first(where: \.pendingReadSync) {
-                do {
-                    try await httpClient.markRead(topic: topic, sequence: message.sequenceKey)
-                    guard !Task.isCancelled else { return }
-                    viewModel.finishReadSync(topic: topic, id: message.id)
-                    readSyncFailures.removeValue(forKey: topic)
-                    backoff = 2
-                } catch {
-                    guard !Task.isCancelled else { return }
-                    readSyncFailures[topic] = NtfyError.describe(error)
-                    guard Self.retryable(error) else { return }
-                    await Self.waitBeforeRetry(backoff)
-                    backoff = min(backoff * 2, 60)
-                }
-            }
-        }
+        guard canConnect, let httpClient, connections[topic]?.caughtUp == true else { return }
+        readSync.flush(topic: topic, client: httpClient)
     }
 
     func clearAllHistory(account: String) {
         guard account == accountKey, viewModel.historyAccount == account else { return }
         notifications.cancel()
-        for topic in viewModel.topics { cancelReadSync(for: topic.id) }
+        for topic in viewModel.topics { readSync.cancel(for: topic.id) }
         historyFailures.removeAll()
         viewModel.clearAllHistory()
     }
 
     func clearHistory(for topic: String, account: String) {
         guard account == accountKey, viewModel.historyAccount == account else { return }
-        cancelReadSync(for: topic)
+        readSync.cancel(for: topic)
         notifications.discard(topic)
         historyFailures.removeValue(forKey: topic)
         viewModel.clearHistory(for: topic)
@@ -307,7 +277,7 @@ final class NtfyManager: ObservableObject {
     }
 
     private func disconnect(from topic: String) {
-        cancelReadSync(for: topic)
+        readSync.cancel(for: topic)
         guard let connection = connections.removeValue(forKey: topic) else { return }
         connection.historyRetry?.cancel()
         connection.listener?.cancel()
@@ -341,7 +311,7 @@ final class NtfyManager: ObservableObject {
                     connections[topic]?.historyRetry?.cancel()
                     connections[topic]?.historyRetry = nil
                     connections[topic]?.caughtUp = false
-                    cancelReadSync(for: topic)
+                    readSync.cancel(for: topic)
                     viewModel.updateConnectionState(.failed(NtfyError.describe(error)), for: topic)
                     guard Self.retryable(error) else {
                         connections.removeValue(forKey: topic)

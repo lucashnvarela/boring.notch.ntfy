@@ -874,6 +874,7 @@ private struct NtfyTopicPreferencesMenu: View {
 struct Ntfy: View {
     @ObservedObject private var viewModel = NtfyStateViewModel.shared
     @ObservedObject private var manager = NtfyManager.shared
+    @ObservedObject private var history = NtfyHistory.shared
     @Default(.boringNtfy) private var boringNtfy
     @Default(.ntfyPreviewSeconds) private var previewSeconds
     @Default(.ntfyEnableSneakPeek) private var ntfyEnableSneakPeek
@@ -1029,6 +1030,11 @@ struct Ntfy: View {
                 } else if manager.authState == .unauthorized {
                     Text(NtfyError.unauthorized.localizedDescription).foregroundStyle(.red)
                 }
+            }
+
+            if let account = manager.accountKey, let reason = history.errors[account] {
+                Text("Local message history unavailable: \(reason)")
+                    .foregroundStyle(.orange)
             }
 
             if !viewModel.topics.isEmpty {

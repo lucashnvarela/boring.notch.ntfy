@@ -34,6 +34,33 @@ struct NtfyTopic: Identifiable, Codable, Equatable {
         messages = []
     }
 
+    // Archives contain message state only. The server and local preferences own subscriptions.
+    struct Snapshot: Codable, Sendable {
+        let messages: [NtfyMessage]
+        let lastEventID: String?
+        let lastEventTime: Date?
+        let sequenceTimes: [String: Date]
+        let recentEventIDs: [String]
+        let retrySince: String?
+    }
+
+    var retrySince: String?
+
+    var snapshot: Snapshot {
+        Snapshot(messages: messages, lastEventID: lastEventID, lastEventTime: lastEventTime,
+                 sequenceTimes: sequenceTimes, recentEventIDs: recentEventIDs, retrySince: retrySince)
+    }
+
+    mutating func restore(_ snapshot: Snapshot) {
+        let topic = name
+        messages = Array(snapshot.messages.lazy.filter { $0.topic == topic }.prefix(50))
+        lastEventID = snapshot.lastEventID
+        lastEventTime = snapshot.lastEventTime
+        sequenceTimes = snapshot.sequenceTimes
+        recentEventIDs = Array(snapshot.recentEventIDs.suffix(512))
+        retrySince = snapshot.retrySince
+    }
+
     var unreadCount: Int {
         messages.filter({ !$0.isRead }).count
     }

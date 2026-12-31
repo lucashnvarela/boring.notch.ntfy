@@ -140,6 +140,13 @@ final class NtfyStateViewModel: ObservableObject {
         topics.first { $0.id == topic }?.pendingReads.first
     }
 
+    func discardPendingReads(for topic: String) {
+        guard let index = topics.firstIndex(where: { $0.id == topic }),
+              !topics[index].pendingReads.isEmpty else { return }
+        topics[index].pendingReads.removeAll()
+        persist()
+    }
+
     func finishReadSync(topic: String, id: String) {
         guard let index = topics.firstIndex(where: { $0.id == topic }),
               let row = topics[index].pendingReads.firstIndex(where: { $0.id == id }) else { return }

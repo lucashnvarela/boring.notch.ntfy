@@ -11,12 +11,6 @@ import Foundation
 import Network
 import SwiftUI
 
-private struct NtfyAccount: Decodable {
-    let username: String
-    let role: String
-    let subscriptions: [NtfyTopic]?
-}
-
 @MainActor
 final class NtfyManager: ObservableObject {
     enum AuthenticationState: Equatable {
@@ -36,17 +30,27 @@ final class NtfyManager: ObservableObject {
     private let networkMonitor = NWPathMonitor()
     private var resumeConnectionsWorkItem: DispatchWorkItem?
     private var sessionAuthTask: Task<Void, Never>?
-    private var webSockets: [String: WebSocketClient] = [:]
-    private var syncMessagesTasks: [String: Task<Void, Never>] = [:]
+    private var httpClient: NtfyHTTPClient
+    private struct TopicConnection {
+        let generation = UUID()
+        var listener: Task<Void, Never>?
+        var sync: Task<Void, Never>?
+    }
+    private var connections: [String: TopicConnection] = [:]
     private var messagesQueue: [NtfyMessage] = []
     private let flushSignal = PassthroughSubject<Void, Never>()
     private var flushQueueTask: Task<Void, Never>?
     private var cancellables: Set<AnyCancellable> = []
 
     private init() {
+        httpClient = Self.makeClient()
         setupSettingsObserver()
         setupSystemStateObservers()
         setupMessagesQueue()
+    }
+
+    private static func makeClient() -> NtfyHTTPClient {
+        NtfyHTTPClient(baseURL: Defaults[.ntfyServerURL], auth: Defaults[.ntfyAuthentication])
     }
 
     private func setupSettingsObserver() {
@@ -77,11 +81,11 @@ final class NtfyManager: ObservableObject {
                 self?.resumeConnections()
             }
         }
-        
+
         networkMonitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 self?.networkStatus = path.status
-                
+
                 switch path.status {
                 case .satisfied:
                     try? await Task.sleep(for: .seconds(5))
@@ -93,14 +97,14 @@ final class NtfyManager: ObservableObject {
         }
         networkMonitor.start(queue: DispatchQueue.main)
     }
-    
+
     private func setupMessagesQueue() {
         flushSignal
             .debounce(for: .milliseconds(500), scheduler: DispatchQueue.main)
             .sink { [weak self] in
                 Task { @MainActor [weak self] in
                     guard case nil = self?.flushQueueTask else { return }
-                    
+
                     self?.flushQueueTask = Task { @MainActor [weak self] in
                         defer { self?.flushQueueTask = nil }
                         await self?.flushQueue()
@@ -109,7 +113,7 @@ final class NtfyManager: ObservableObject {
             }
             .store(in: &cancellables)
     }
-    
+
     private func cancelMessagesQueue() {
         flushQueueTask?.cancel()
         flushQueueTask = nil
@@ -121,7 +125,7 @@ final class NtfyManager: ObservableObject {
     private func flushQueue() async {
         while !Task.isCancelled, !messagesQueue.isEmpty {
             defer { viewModel.resetBatch() }
-            
+
             guard let topic = messagesQueue.first?.topic else { break }
             let batch = messagesQueue.filter { $0.topic == topic }
 
@@ -149,12 +153,13 @@ final class NtfyManager: ObservableObject {
         suspendConnections()
         cancelMessagesQueue()
         viewModel.unsubscribeAll()
+        httpClient = Self.makeClient()
         startAuthSession()
     }
 
     private func showSneakPeek() async {
         defer { coordinator.toggleSneakPeek(status: false, type: .ntfy) }
-        
+
         for await sneakPeek in coordinator.$sneakPeek.values {
             guard !Task.isCancelled else { return }
             if !sneakPeek.show { break }
@@ -165,7 +170,7 @@ final class NtfyManager: ObservableObject {
 
         AudioPlayer().play(fileName: "ding", fileExtension: "mp3")
         coordinator.toggleSneakPeek(status: true, type: .ntfy, duration: 3)
-        
+
         var didSeeNtfySneakPeek = false
         for await sneakPeek in coordinator.$sneakPeek.values {
             guard !Task.isCancelled else { return }
@@ -178,78 +183,59 @@ final class NtfyManager: ObservableObject {
             }
         }
     }
-    
+
     private func loadSubscriptions() async {
         guard case .satisfied = networkStatus else {
-            authState = .failed("Could not connect to the server.")
-            return
-        }
-        
-        guard let request = makeLoadSubscriptionsRequest() else {
-            authState = .failed("Could not make the request.")
+            authState = .failed(NtfyError.networkUnavailable.localizedDescription)
             return
         }
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            
-            guard !Task.isCancelled else { return }
-            guard let statusCode = (response as? HTTPURLResponse)?.statusCode else { return }
+            let account = try await httpClient.fetchAccount()
 
-            switch statusCode {
-            case 200:
-                authState = .authenticated
-                let account = try JSONDecoder().decode(NtfyAccount.self, from: data)
-                
-                guard let topics = account.subscriptions else { return }
-                topics.forEach { viewModel.subscribe(to: $0) }
-            case 401, 403:
-                authState = .unauthorized
-            default:
-                authState = .failed("Could not connect to the server.")
-            }
+            guard !Task.isCancelled else { return }
+
+            authState = .authenticated
+            account.subscriptions?.forEach { viewModel.subscribe(to: $0) }
+        } catch NtfyError.unauthorized {
+            guard !Task.isCancelled else { return }
+            authState = .unauthorized
         } catch {
             guard !Task.isCancelled else { return }
-            
+
             authState = .failed(error.localizedDescription)
             NSLog("managers.NtfyManager.loadSubscriptions: \(error)")
         }
     }
-    
+
     private func suspendConnections() {
         resumeConnectionsWorkItem?.cancel()
         resumeConnectionsWorkItem = nil
-        
-        viewModel.topics.forEach {
-            switch $0.connectionState {
-            case .connected, .connecting:
-                disconnect(from: $0.id)
-            default:
-                return
-            }
+
+        for topic in Array(connections.keys) {
+            disconnect(from: topic)
         }
     }
-    
+
     private func resumeConnections() {
         guard Defaults[.boringNtfy] else { return }
-        
+
         resumeConnectionsWorkItem?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard case .satisfied = self?.networkStatus else { return }
-            
+
             self?.viewModel.topics.forEach {
                 switch $0.connectionState {
-                case .disconnected, .failed:
+                case .disconnected, .failed(_):
                     self?.connect(to: $0.id)
                 default:
                     return
                 }
             }
         }
-        
+
         resumeConnectionsWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(500), execute: work)
-        
     }
 
     func toggleConnection(_ isOn: Bool, for topic: String) {
@@ -263,73 +249,57 @@ final class NtfyManager: ObservableObject {
     }
 
     private func disconnect(from topic: String) {
-        webSockets[topic]?.disconnect()
-        webSockets.removeValue(forKey: topic)
+        guard let connection = connections.removeValue(forKey: topic) else { return }
+        connection.listener?.cancel()
+        connection.sync?.cancel()
+        viewModel.updateConnectionState(.disconnected, for: topic)
     }
 
     private func connect(to topic: String) {
-        guard case .satisfied = networkStatus else {
-            viewModel.updateConnectionState(.failed("Could not connect to the server."), for: topic)
-            return
-        }
-        
-        guard let request = makeWebSocketRequest(for: topic) else {
-            viewModel.updateConnectionState(.failed("Could not make the request."), for: topic)
-            return
-        }
+        guard Defaults[.boringNtfy], networkStatus == .satisfied else { return }
+        disconnect(from: topic)
+        let connection = TopicConnection()
+        let generation = connection.generation
+        connections[topic] = connection
+        viewModel.updateConnectionState(.connecting, for: topic)
 
-        let client = WebSocketClient()
-
-        client.onStateChange = { [weak self] newState in
-            switch newState {
-            case .connected:
-                self?.syncMessagesTasks[topic]?.cancel()
-                self?.syncMessagesTasks[topic] = Task { @MainActor [weak self] in
-                    await self?.syncMessages(for: topic)
+        connections[topic]?.listener = Task { [weak self, httpClient] in
+            do {
+                try Task.checkCancellation()
+                let request = try httpClient.urlBuilder.webSocketRequest(topic: topic)
+                let client = NtfyWebSocketClient(session: httpClient.sharedSession)
+                try await client.run(request: request) { [weak self] in
+                    await self?.didOpen(topic, generation: generation)
+                } onMessage: { [weak self] data in
+                    await self?.handleResponse(data, topic: topic, generation: generation)
                 }
-            case .disconnected, .failed:
-                self?.syncMessagesTasks[topic]?.cancel()
-                self?.syncMessagesTasks.removeValue(forKey: topic)
-                
-                let oldState = self?.viewModel.connectionState(from: topic)
-                switch oldState {
-                case .disabled, .disconnected:
-                    return
-                default:
-                    break
-                }
-            default:
-                break
-            }
-            
-            self?.viewModel.updateConnectionState(newState, for: topic)
-        }
-
-        client.onMessage = { [weak self] result in
-            switch result {
-            case .success(let text):
-                self?.handleResponse(Data(text.utf8))
-            case .failure(let error):
-                self?.viewModel.updateConnectionState(.failed(error.localizedDescription), for: topic)
-                NSLog("managers.NtfyManager.connect(to: \(topic)): \(error)")
+            } catch {
+                guard let self, !Task.isCancelled,
+                      connections[topic]?.generation == generation else { return }
+                disconnect(from: topic)
+                viewModel.updateConnectionState(.failed(error.localizedDescription), for: topic)
             }
         }
-
-        webSockets[topic] = client
-        client.connect(with: request)
     }
 
-    private func syncMessages(for topic: String) async {
-        guard case .satisfied = networkStatus else { return }
-        
+    private func didOpen(_ topic: String, generation: UUID) {
+        guard connections[topic]?.generation == generation else { return }
+        viewModel.updateConnectionState(.connected, for: topic)
+        connections[topic]?.sync = Task { [weak self] in
+            await self?.syncMessages(for: topic, generation: generation)
+        }
+    }
+
+    private func syncMessages(for topic: String, generation: UUID) async {
+        guard connections[topic]?.generation == generation else { return }
+
         let latestMessageID = viewModel.messages(from: topic).first?.id
-        guard let request = makeSyncMessagesRequest(for: topic, since: latestMessageID ?? "12h") else { return }
+        let since = latestMessageID ?? "12h"
 
         do {
-            let (bytes, _) = try await URLSession.shared.bytes(for: request)
-            for try await text in bytes.lines {
-                guard !text.isEmpty else { continue }
-                handleResponse(Data(text.utf8))
+            for try await data in httpClient.streamMessages(topic: topic, since: since) {
+                guard !Task.isCancelled else { return }
+                handleResponse(data, topic: topic, generation: generation)
             }
         } catch {
             guard !Task.isCancelled else { return }
@@ -337,94 +307,16 @@ final class NtfyManager: ObservableObject {
         }
     }
 
-    private func handleResponse(_ data: Data) {
-        guard let message = try? JSONDecoder().decode(NtfyMessage.self, from: data) else { return }
-        guard message.event == .message else { return }
-        
-        messagesQueue.append(message)
-        flushSignal.send()
-    }
+    private func handleResponse(_ data: Data, topic: String, generation: UUID) {
+        guard connections[topic]?.generation == generation else { return }
+        guard let message = try? JSONDecoder().decode(NtfyMessage.self, from: data), message.topic == topic else { return }
 
-    private func makeAuthHeaders(auth: NtfyAuthConfig) -> [String: String] {
-        switch auth {
-        case .none:
-            return [:]
-        case let .basic(username, password):
-            let b64 = Data("\(username):\(password)".utf8).base64EncodedString()
-            return ["Authorization": "Basic \(b64)"]
-        case let .token(token):
-            return ["Authorization": "Bearer \(token)"]
-        }
-    }
-
-    private func makeLoadSubscriptionsRequest() -> URLRequest? {
-        guard var components = URLComponents(string: Defaults[.ntfyServerURL]) else { return nil }
-        if components.scheme != "http" { components.scheme = "https" }
-        components.path = "/v1/account"
-
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-
-        switch Defaults[.ntfyAuthentication] {
-        case .none:
-            break
+        switch message.event {
+        case .message:
+            messagesQueue.append(message)
+            flushSignal.send()
         default:
-            makeAuthHeaders(auth: Defaults[.ntfyAuthentication]).forEach {
-                request.setValue($1, forHTTPHeaderField: $0)
-            }
+            return
         }
-
-        return request
-    }
-
-    private func makeSyncMessagesRequest(for topic: String, since: String) -> URLRequest? {
-        guard var components = URLComponents(string: Defaults[.ntfyServerURL]) else { return nil }
-        if components.scheme != "http" { components.scheme = "https" }
-        components.path = "/\(topic)/json"
-        components.queryItems = [
-            URLQueryItem(name: "poll", value: "1"),
-            URLQueryItem(name: "since", value: since)
-        ]
-
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-
-        switch Defaults[.ntfyAuthentication] {
-        case .none:
-            break
-        default:
-            makeAuthHeaders(auth: Defaults[.ntfyAuthentication]).forEach {
-                request.setValue($1, forHTTPHeaderField: $0)
-            }
-        }
-
-        return request
-    }
-
-    private func makeWebSocketRequest(for topic: String) -> URLRequest? {
-        guard var components = URLComponents(string: Defaults[.ntfyServerURL]) else { return nil }
-        switch components.scheme {
-        case "https": components.scheme = "wss"
-        case "http":  components.scheme = "ws"
-        case "ws", "wss": break
-        default:      components.scheme = "wss"
-        }
-        components.path = "/\(topic)/ws"
-
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-
-        switch Defaults[.ntfyAuthentication] {
-        case .none:
-            break
-        default:
-            makeAuthHeaders(auth: Defaults[.ntfyAuthentication]).forEach {
-                request.setValue($1, forHTTPHeaderField: $0)
-            }
-        }
-
-        return request
     }
 }

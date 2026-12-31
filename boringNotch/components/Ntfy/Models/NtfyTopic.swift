@@ -10,7 +10,7 @@ import Foundation
 struct NtfyTopic: Identifiable, Codable, Equatable {
     let name: String
     let displayName: String?
-    var connectionState: WebSocketClient.ConnectionState
+    var connectionState: NtfyConnectionState
     var messages: [NtfyMessage]
 
     enum CodingKeys: String, CodingKey {

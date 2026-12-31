@@ -133,6 +133,7 @@ final class NtfyManager: ObservableObject {
     }
 
     private func resetAccount() {
+        readSync.resetSession()
         for topic in Array(connections.keys) { disconnect(from: topic) }
         notifications.cancel()
         viewModel.unsubscribeAll()

@@ -32,9 +32,37 @@ final class NtfyHTTPClient {
         return try Self.decoder.decode(NtfyAccount.self, from: data)
     }
 
+    enum ReadFailure: Error {
+        case unsupported
+        case retryAfter(TimeInterval)
+    }
+
+    private static func retryDelay(_ header: String) -> TimeInterval? {
+        let value = header.trimmingCharacters(in: .whitespaces)
+        if let seconds = Int(value), seconds >= 0 { return TimeInterval(seconds) }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(secondsFromGMT: 0)
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return format.date(from: value)?.timeIntervalSinceNow
+    }
+
     func markRead(topic: String, sequence: String) async throws {
         let request = try urlBuilder.readRequest(topic: topic, sequence: sequence)
         let (data, response) = try await session.data(for: request)
+        if let http = response as? HTTPURLResponse {
+            switch http.statusCode {
+            case 404, 405, 501:
+                throw ReadFailure.unsupported
+            case 429, 503:
+                if let value = http.value(forHTTPHeaderField: "Retry-After"),
+                   let delay = Self.retryDelay(value) {
+                    throw ReadFailure.retryAfter(delay)
+                }
+            default:
+                break
+            }
+        }
         try validateResponse(response)
         let event = try Self.decoder.decode(NtfyMessage.self, from: data)
         guard event.event == .message_clear, event.topic == topic, event.sequenceKey == sequence else {

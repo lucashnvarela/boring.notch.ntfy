@@ -861,6 +861,8 @@ private struct NtfyTopicPreferencesMenu: View {
                 }
             }
             .disabled(settings.wrappedValue.muted)
+            Divider()
+            NtfyClearHistoryButton(topic: topic)
         } label: {
             Image(systemName: settings.wrappedValue.muted ? "bell.slash" : "bell")
         }

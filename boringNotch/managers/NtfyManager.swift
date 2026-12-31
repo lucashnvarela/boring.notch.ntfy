@@ -185,6 +185,13 @@ final class NtfyManager: ObservableObject {
         }
     }
 
+    func clearHistory(for topic: String, account: String) {
+        guard account == accountKey, viewModel.historyAccount == account else { return }
+        notifications.discard(topic)
+        historyFailures.removeValue(forKey: topic)
+        viewModel.clearHistory(for: topic)
+    }
+
     func toggleConnection(_ isOn: Bool, for topic: String) {
         guard let accountKey else { return }
         var enabled = Set(Defaults[.ntfyEnabledTopics][accountKey] ?? [])

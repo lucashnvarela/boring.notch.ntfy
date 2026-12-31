@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import platform
 import signal
+import sys
 import subprocess
 import tempfile
 import time
@@ -16,7 +17,10 @@ import time
 from collect import sample
 from stress import ROOT, Server, stop
 
-APP = ROOT / '.local/build/Build/Products/Release/Boring Notch.app'
+TARGET = ROOT / '.local'
+if os.environ.get('BENCH_UPSTREAM') == '1':
+    TARGET /= 'upstream'
+APP = TARGET / 'build/Build/Products/Release/Boring Notch.app'
 BINARY = APP / 'Contents/MacOS/Boring Notch'
 
 
@@ -71,9 +75,11 @@ def monitors(pid, out, duration, trace):
 def exercise(server, scenario, out):
     if scenario.get('recovery'):
         time.sleep(2)
+        offline = time.time()
         server.close()
         time.sleep(3)
         server.start()
+        write(out/'restart.json', {'shutdown_requested': offline, 'ready': time.time()})
     return server.publish(scenario, out)
 
 
@@ -95,7 +101,7 @@ def run(name, trace, duration):
     out = ROOT/'results'/(now.strftime('%Y%m%dT%H%M%S.%fZ-')+name)
     out.mkdir(parents=True)
     metadata = dict(s, scenario=name, duration_s=seconds, build='Release', timestamp=now.isoformat(),
-                    revision=(ROOT/'.local/revision').read_text().strip(), trace=trace,
+                    revision=(TARGET/'revision').read_text().strip(), trace=trace,
                     hardware=command('sysctl','-n','hw.model'), macos=platform.mac_ver()[0],
                     processor=command('sysctl','-n','machdep.cpu.brand_string'),
                     memory_bytes=int(command('sysctl','-n','hw.memsize')),
@@ -103,11 +109,14 @@ def run(name, trace, duration):
                     warmup_s=4, ntfy='v2.41.0' if s['topics'] else None)
     write(out/'metadata.json', metadata)
     print(out, flush=True)
+    if s.get('retry_enotconn') and TARGET.name == 'upstream':
+        raise ValueError('The recovery experiment requires the fork')
     with tempfile.TemporaryDirectory(prefix='notch-bench-') as tmp:
         tmp = Path(tmp)
         with Server(tmp, s['topics']).running() as server:
             env = dict(os.environ, BENCH_PORT=str(server.port), BENCH_TOKEN=server.token,
                        BENCH_TOPICS=','.join(server.topics), BENCH_DIR=str(tmp/'history'),
+                       BENCH_RETRY='1' if s.get('retry_enotconn') else '0',
                        BENCH_PREVIEW=str(int(metadata['previews'])), BENCH_READ_AFTER=str(count) if s.get('mark_all') else '')
             log = tmp/'events.log'
             with log.open('wb') as stream:
@@ -136,9 +145,12 @@ def run(name, trace, duration):
                     write(out/'workload.json', result)
                     print({k:v for k,v in result.items() if k!='latencies_ms'}, flush=True)
                     if count != len(received) or (s.get('mark_all') and result['cleared'] != count):
-                        raise RuntimeError('Delivery mismatch. Inspect the captured session.')
+                        print(f'Delivery mismatch in {out.name}', file=sys.stderr, flush=True)
+                        return False
+                    return True
                 finally:
                     stop(app)
+                    write(out/'connections.json', [r[1:] for r in events(log) if r[1] != 'event'])
 
 
 if __name__ == '__main__':
@@ -151,6 +163,10 @@ if __name__ == '__main__':
     if args.repeat < 1:
         parser.error('repeat must be positive')
     signal.signal(signal.SIGTERM, signal.default_int_handler)
+    successful = True
     for _ in range(args.repeat):
         for scenario in args.scenarios:
-            run(scenario, args.trace, args.duration)
+            if not run(scenario, args.trace, args.duration):
+                successful = False
+    if not successful:
+        raise SystemExit(1)

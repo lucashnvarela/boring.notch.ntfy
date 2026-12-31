@@ -1,0 +1,8 @@
+{
+  "duration_s": 35,
+  "topics": 1,
+  "messages": 50,
+  "rate": 5,
+  "recovery": true,
+  "retry_enotconn": true
+}

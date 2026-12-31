@@ -61,9 +61,35 @@ patch(manager, '        let inserted = viewModel.apply(message)', '''
             }
         }''')
 patch(manager, '    private func handleResponse(', '    private var benchmarkCount = 0\n    private func handleResponse(')
+patch(manager, '                    viewModel.updateConnectionState(.failed(NtfyError.describe(error)), for: topic)', """
+                    let failure = error as NSError
+                    print("BENCH failure", topic, Date().timeIntervalSince1970, failure.domain, failure.code,
+                          NtfyRetryPolicy.retryable(error) ? "retry" : "stop")
+                    fflush(stdout)
+                    viewModel.updateConnectionState(.failed(NtfyError.describe(error)), for: topic)""")
+patch(manager, '            viewModel.setRetryCursor(since, for: topic)', """
+            print("BENCH historyFailure", topic, Date().timeIntervalSince1970, (error as NSError).code)
+            fflush(stdout)
+            viewModel.setRetryCursor(since, for: topic)""")
 patch(manager, '            connections[topic]?.caughtUp = true', '''            connections[topic]?.caughtUp = true
-            print("BENCH ready", topic)
+            print("BENCH ready", topic, Date().timeIntervalSince1970)
             fflush(stdout)''')
+# Controlled A/B experiment. The default path still uses the original policy.
+patch(manager, 'NtfyRetryPolicy.retryable(error) ? "retry" : "stop"',
+      'benchmarkRetry(error) ? "retry" : "stop"')
+patch(manager, 'guard NtfyRetryPolicy.retryable(error) else {\n                        connections.removeValue',
+      'guard benchmarkRetry(error) else {\n                        connections.removeValue')
+patch(manager, '    private var benchmarkCount = 0', """
+    private func benchmarkRetry(_ error: Error) -> Bool {
+        let cause = error as NSError
+        if ProcessInfo.processInfo.environment["BENCH_RETRY"] == "1",
+           cause.domain == NSPOSIXErrorDomain, cause.code == Int(ENOTCONN) {
+            return true
+        }
+        return NtfyRetryPolicy.retryable(error)
+    }
+
+    private var benchmarkCount = 0""")
 # Only the disposable credential provider supplies the one-time token.
 credentials = app / 'managers/NtfyCredentials.swift'
 patch(credentials, '        try retireLegacySecrets()\n        let origin = try canonicalServer(input)', '''

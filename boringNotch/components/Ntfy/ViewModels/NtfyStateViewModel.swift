@@ -131,7 +131,16 @@ final class NtfyStateViewModel: ObservableObject {
 
     func markRead(_ message: NtfyMessage) {
         guard let idx = topics.firstIndex(where: { $0.id == message.topic }) else { return }
-        if topics[idx].markRead(message) { persist() }
+        guard topics[idx].markRead(message) else { return }
+        persist()
+        NtfyManager.shared.flushReads(for: message.topic)
+    }
+
+    func finishReadSync(topic: String, id: String) {
+        guard let index = topics.firstIndex(where: { $0.id == topic }),
+              let row = topics[index].messages.firstIndex(where: { $0.id == id && $0.pendingReadSync }) else { return }
+        topics[index].messages[row].pendingReadSync = false
+        persist()
     }
 
     func markAllRead(in topic: String?) {
@@ -140,8 +149,13 @@ final class NtfyStateViewModel: ObservableObject {
             guard !topics[index].isDisabled, topic == nil || topics[index].id == topic else { continue }
             var messages = topics[index].messages
             guard messages.contains(where: { !$0.isRead }) else { continue }
-            for i in messages.indices { messages[i].isRead = true }
+            let name = topics[index].id
+            for i in messages.indices where !messages[i].isRead {
+                messages[i].isRead = true
+                messages[i].pendingReadSync = true
+            }
             topics[index].messages = messages
+            NtfyManager.shared.flushReads(for: name)
             changed = true
         }
         if changed { persist() }

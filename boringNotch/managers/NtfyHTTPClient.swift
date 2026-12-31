@@ -32,6 +32,16 @@ final class NtfyHTTPClient {
         return try Self.decoder.decode(NtfyAccount.self, from: data)
     }
 
+    func markRead(topic: String, sequence: String) async throws {
+        let request = try urlBuilder.readRequest(topic: topic, sequence: sequence)
+        let (data, response) = try await session.data(for: request)
+        try validateResponse(response)
+        let event = try Self.decoder.decode(NtfyMessage.self, from: data)
+        guard event.event == .message_clear, event.topic == topic, event.sequenceKey == sequence else {
+            throw NtfyError.invalidResponse
+        }
+    }
+
     func streamMessages(topic: String, since: String) -> AsyncThrowingStream<Data, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {

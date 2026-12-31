@@ -189,6 +189,13 @@ struct NtfySettingsView: View {
                     .gridColumnAlignment(.trailing)
                 }
                 .padding(.vertical, 4)
+                if let reason = manager.readSyncFailures[topic.id] {
+                    Text("Read sync failed: \(reason)")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .gridCellUnsizedAxes(.horizontal)
+                }
                 if topic.isConnected, let failure = manager.historyFailures[topic.id] {
                     Text("History sync failed: \(failure.reason)")
                         .font(.caption)

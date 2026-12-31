@@ -14,6 +14,19 @@ struct NtfyURLBuilder: Sendable {
         ])
     }
 
+    func readRequest(topic: String, sequence: String) throws -> URLRequest {
+        // Both components come from server data. Never allow a different route.
+        for value in [topic, sequence] {
+            guard !value.isEmpty, value != ".", value != "..",
+                  !value.contains(where: { "/\\%".contains($0) || $0.isNewline }) else {
+                throw NtfyError.invalidURL
+            }
+        }
+        var result = try request(path: "/\(topic)/\(sequence)/read")
+        result.httpMethod = "PUT"
+        return result
+    }
+
     func webSocketRequest(topic: String) throws -> URLRequest {
         try request(path: "/\(topic)/ws", webSocket: true)
     }

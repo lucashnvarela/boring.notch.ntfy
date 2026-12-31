@@ -13,7 +13,7 @@ final class NtfyStateViewModel: ObservableObject {
 
     @Published private(set) var topics: [NtfyTopic] = []
     
-    private var messagesBatch: [NtfyMessage]?
+    @Published private(set) var messagesBatch: [NtfyMessage]?
 
     private init() {}
 

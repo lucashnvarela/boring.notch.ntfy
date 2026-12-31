@@ -31,6 +31,17 @@ final class NtfyNotifications {
         worker = Task { [weak self] in await self?.drain(account: account) }
     }
 
+    func reconcile(_ topic: String) {
+        guard showingTopic == topic, let batch = viewModel.messagesBatch else { return }
+        let visible = Set(batch.map(\.id))
+        let remaining = viewModel.messages(from: topic).filter { visible.contains($0.id) && !$0.isRead }
+        if remaining.isEmpty {
+            dismiss()
+        } else if remaining != batch {
+            viewModel.present(remaining)
+        }
+    }
+
     func discard(_ topic: String) {
         pending.removeValue(forKey: topic)
         order.removeAll { $0 == topic }

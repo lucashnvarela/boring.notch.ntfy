@@ -255,6 +255,7 @@ final class NtfyManager: ObservableObject {
     }
 
     func flushReads(for topic: String) {
+        notifications.reconcile(topic)
         guard canConnect, let httpClient, connections[topic]?.caughtUp == true else { return }
         readSync.flush(topic: topic, client: httpClient)
     }
@@ -384,7 +385,9 @@ final class NtfyManager: ObservableObject {
         guard connections[topic]?.generation == generation else { return }
         guard let message = try? JSONDecoder().decode(NtfyMessage.self, from: data), message.topic == topic else { return }
 
-        if viewModel.apply(message), let accountKey {
+        let inserted = viewModel.apply(message)
+        notifications.reconcile(topic)
+        if inserted, let accountKey {
             notifications.enqueue(message, account: accountKey)
         }
     }

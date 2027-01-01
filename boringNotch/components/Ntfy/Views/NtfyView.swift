@@ -266,12 +266,12 @@ private struct NtfyMessageItem: View {
                 .frame(width: 3)
                 .cornerRadius(1.5)
             VStack(alignment: .leading, spacing: 2) {
-                Text(message.title)
+                Text(message.displayTitle)
                     .font(.callout)
                     .fontWeight(.medium)
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Text(message.body.trimmingCharacters(in: .newlines))
+                Text(message.displayBody.trimmingCharacters(in: .newlines))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -305,7 +305,7 @@ private struct NtfyMessageDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 6) {
-                Text(message.title)
+                Text(message.displayTitle)
                     .font(.headline)
                     .foregroundStyle(.white)
                 NtfyMessageBody(message: message)

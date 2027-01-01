@@ -20,7 +20,6 @@ struct ContentView: View {
 
     @ObservedObject var coordinator = BoringViewCoordinator.shared
     @ObservedObject var musicManager = MusicManager.shared
-    @ObservedObject var ntfyModel = NtfyStateViewModel.shared
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var brightnessManager = BrightnessManager.shared
     @ObservedObject var volumeManager = VolumeManager.shared
@@ -338,22 +337,7 @@ struct ContentView: View {
                           }
                           else if coordinator.sneakPeek.type == .ntfy {
                               if vm.notchState == .closed && !vm.hideOnClosed {
-                                  if let (label, priority) = ntfyModel.sneakPeekContent {
-                                      HStack(alignment: .center) {
-                                          Image(systemName: "antenna.radiowaves.left.and.right")
-                                              .padding(.vertical, 1)
-                                          GeometryReader { geo in
-                                              MarqueeText(.constant(label), textColor: .gray, minDuration: 1, frameWidth: geo.size.width)
-                                          }
-                                          Spacer()
-                                          Circle()
-                                              .fill(priority.color)
-                                              .frame(width: 6, height: 6)
-                                              .padding(.horizontal, 1)
-                                      }
-                                      .foregroundStyle(.gray)
-                                      .padding(.bottom, 10)
-                                  }
+                                  NtfyPreviewContent()
                               }
                           }
                       }
@@ -672,6 +656,29 @@ struct GeneralDropTargetDelegate: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         return false
+    }
+}
+
+private struct NtfyPreviewContent: View {
+    @ObservedObject private var ntfyModel = NtfyStateViewModel.shared
+
+    var body: some View {
+        if let (label, priority) = ntfyModel.sneakPeekContent {
+            HStack(alignment: .center) {
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .padding(.vertical, 1)
+                GeometryReader { geo in
+                    MarqueeText(.constant(label), textColor: .gray, minDuration: 1, frameWidth: geo.size.width)
+                }
+                Spacer()
+                Circle()
+                    .fill(priority.color)
+                    .frame(width: 6, height: 6)
+                    .padding(.horizontal, 1)
+            }
+            .foregroundStyle(.gray)
+            .padding(.bottom, 10)
+        }
     }
 }
 

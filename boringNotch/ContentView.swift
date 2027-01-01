@@ -651,9 +651,10 @@ struct GeneralDropTargetDelegate: DropDelegate {
 
 private struct NtfyPreviewContent: View {
     @ObservedObject private var ntfyModel = NtfyStateViewModel.shared
+    @State private var displayedContent: (label: String, priority: NtfyMessagePriority)?
 
     var body: some View {
-        if let (label, priority) = ntfyModel.sneakPeekContent {
+        if let (label, priority) = ntfyModel.sneakPeekContent ?? displayedContent {
             HStack(alignment: .center) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .padding(.vertical, 1)
@@ -668,6 +669,13 @@ private struct NtfyPreviewContent: View {
             }
             .foregroundStyle(.gray)
             .padding(.bottom, 10)
+            // The batch clears when dismissal starts. Keep this view's last label
+            // and priority until SwiftUI finishes removing the whole preview.
+            .onChange(of: ntfyModel.messagesBatch, initial: true) {
+                if let content = ntfyModel.sneakPeekContent {
+                    displayedContent = content
+                }
+            }
         }
     }
 }

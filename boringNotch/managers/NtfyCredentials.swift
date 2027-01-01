@@ -65,23 +65,14 @@ enum NtfyCredentials {
         }
         try retireLegacySecrets()
         let auth: NtfyAuthConfig
-        let data = try read(account: origin)
-        if let data {
+        if let data = try read(account: origin) {
             auth = try JSONDecoder().decode(NtfyAuthConfig.self, from: data)
         } else if Defaults[.ntfyNeedsCredentials] {
             throw CredentialError.migrationRequired
         } else {
             auth = .none
         }
-        let config = try NtfyServerConfiguration(origin: origin, auth: auth)
-        // Only prune older entries once the configured record has been decoded and validated.
-        try migrateServerAccounts(keeping: origin)
-        if data != nil, auth == .none {
-            // Previous releases also stored a record for anonymous connections.
-            try delete(account: origin)
-        }
-        if Defaults[.ntfyNeedsCredentials] { Defaults[.ntfyNeedsCredentials] = false }
-        return config
+        return try NtfyServerConfiguration(origin: origin, auth: auth)
     }
 
     static func configuration(server: String, auth: NtfyAuthConfig) throws -> NtfyServerConfiguration {
@@ -91,7 +82,9 @@ enum NtfyCredentials {
     static func save(_ config: NtfyServerConfiguration) throws {
         try retireLegacySecrets()
         let current = try? canonicalServer(Defaults[.ntfyServerURL])
-        try migrateServerAccounts(keeping: current)
+        // An older installation may already have a record at the destination.
+        // Never reuse it, especially when switching to anonymous access.
+        if current != config.origin { try delete(account: config.origin) }
         if config.auth == .none {
             if let current { try delete(account: current) }
         } else {
@@ -116,34 +109,10 @@ enum NtfyCredentials {
         try delete(account: legacyAccount)
     }
 
-    // Older versions kept one item per origin. Enumerate attributes only and
-    // leave the current item in place, including its existing access controls.
-    private static func migrateServerAccounts(keeping current: String?) throws {
-        guard !Defaults[.ntfyMigratedServerCredentials] else { return }
-        var attributes = query()
-        attributes[kSecReturnAttributes as String] = true
-        attributes[kSecMatchLimit as String] = kSecMatchLimitAll
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(attributes as CFDictionary, &result)
-        if status != errSecItemNotFound {
-            guard status == errSecSuccess else { throw CredentialError.keychain(status) }
-            guard let items = result as? [[String: Any]] else { throw CredentialError.keychain(errSecDecode) }
-            for item in items {
-                guard let account = item[kSecAttrAccount as String] as? String,
-                      account != current, (try? canonicalServer(account)) == account else { continue }
-                try delete(account: account)
-            }
-        }
-        Defaults[.ntfyMigratedServerCredentials] = true
-    }
-
-    private static func query(account: String? = nil) -> [String: Any] {
-        var attributes: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service
-        ]
-        if let account { attributes[kSecAttrAccount as String] = account }
-        return attributes
+    private static func query(account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
     }
 
     private static func delete(account: String) throws {

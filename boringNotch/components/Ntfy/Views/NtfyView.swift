@@ -72,7 +72,7 @@ struct NtfyView: View {
                         }
                     )
                     if let message = selectedMessage {
-                        NtfyMessageDetail(message: message, showTopic: selectedTopic == nil)
+                        NtfyMessageDetail(message: message)
                             .frame(width: 215)
                             .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
@@ -294,7 +294,6 @@ private struct NtfyMessageItem: View {
 
 private struct NtfyMessageDetail: View {
     let message: NtfyMessage
-    let showTopic: Bool
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -328,12 +327,10 @@ private struct NtfyMessageDetail: View {
         .scrollIndicators(.never)
     }
 
-    @ViewBuilder private var topic: some View {
-        if showTopic && message.displayTitle != message.topic {
-            Text(message.topic)
-                .fontWeight(.medium)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+    private var topic: some View {
+        Text(message.topic)
+            .fontWeight(.medium)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var priorityAndTime: some View {

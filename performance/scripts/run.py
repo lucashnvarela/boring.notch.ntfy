@@ -101,13 +101,14 @@ def run(name, trace, duration):
     out = ROOT/'results'/(now.strftime('%Y%m%dT%H%M%S.%fZ-')+name)
     out.mkdir(parents=True)
     metadata = dict(s, scenario=name, duration_s=seconds, build='Release', timestamp=now.isoformat(),
-                    instrumented='cached-trigger-v2',
+                    instrumented='preview-markers-v3',
                     revision=(TARGET/'revision').read_text().strip(), trace=trace,
                     hardware=command('sysctl','-n','hw.model'), macos=platform.mac_ver()[0],
                     processor=command('sysctl','-n','machdep.cpu.brand_string'),
                     memory_bytes=int(command('sysctl','-n','hw.memsize')),
                     power=command('pmset','-g','batt').splitlines()[0], previews=s.get('previews',False),
                     warmup_s=4, ntfy='v2.41.0' if s['topics'] else None)
+    metadata['preview_sound'] = metadata['previews'] and s.get('preview_sound', True)
     write(out/'metadata.json', metadata)
     print(out, flush=True)
     if s.get('retry_enotconn') and TARGET.name == 'upstream':
@@ -118,6 +119,7 @@ def run(name, trace, duration):
             env = dict(os.environ, BENCH_PORT=str(server.port), BENCH_TOKEN=server.token,
                        BENCH_TOPICS=','.join(server.topics), BENCH_DIR=str(tmp/'history'),
                        BENCH_RETRY='1' if s.get('retry_enotconn') else '0',
+                       BENCH_SOUND=str(int(metadata['preview_sound'])),
                        BENCH_PREVIEW=str(int(metadata['previews'])), BENCH_READ_AFTER=str(count) if s.get('mark_all') else '')
             log = tmp/'events.log'
             with log.open('wb') as stream:
@@ -132,19 +134,27 @@ def run(name, trace, duration):
                         sent, elapsed = workload.result()
                         if not diagnostics['complete']:
                             raise RuntimeError('Resource collection incomplete')
-                    rows = [r[2:] for r in events(log) if len(r)==5 and r[1]=='event' and float(r[3])<=cutoff]
+                    markers = events(log)
+                    previews = [r[3] for r in markers if len(r)==4 and r[1]=='preview' and float(r[2])<=cutoff]
+                    rows = [r[2:] for r in markers if len(r)==5 and r[1]=='event' and float(r[3])<=cutoff]
                     with (out/'events.csv').open('w', newline='') as f:
                         writer = csv.writer(f)
                         writer.writerow(['id','observed','event'])
                         writer.writerows(rows)
                     received = {key:float(t) for key,t,kind in rows if kind=='message' and key in sent}
-                    result = dict(planned=count, accepted=len(sent), processed=len(received),
+                    result = dict(preview_batches=len(previews), sound_requests=previews.count('sound'),
+                                  planned=count, accepted=len(sent), processed=len(received),
                                   cleared=len({key for key,_,kind in rows if kind=='clear'}),
                                   errors=count-len(sent), publish_s=elapsed,
                                   latencies_ms=[1000*(t-sent[key]) for key,t in received.items()],
                                   history_bytes=sum(f.stat().st_size for f in (tmp/'history').glob('*.sealed')))
                     write(out/'workload.json', result)
                     print({k:v for k,v in result.items() if k!='latencies_ms'}, flush=True)
+                    expected = 'sound' if metadata['preview_sound'] else 'silent'
+                    if (bool(previews) != metadata['previews'] or any(mode != expected for mode in previews)):
+                        print(f'Preview mismatch in {out.name}. Rebuild the profiling app and check preview settings.',
+                              file=sys.stderr, flush=True)
+                        return False
                     if count != len(received) or (s.get('mark_all') and result['cleared'] != count):
                         print(f'Delivery mismatch in {out.name}', file=sys.stderr, flush=True)
                         return False

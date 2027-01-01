@@ -22,6 +22,7 @@ METRICS = {
     'threads': ('Threads', 'count'),
     'idle_wakeups': ('Package idle wakeups', 'count'),
     'interrupt_wakeups': ('Interrupt wakeups', 'count'),
+    'energy_mj': ('Process energy', 'mJ'),
     'read_bytes': ('Disk reads', 'bytes'),
     'write_bytes': ('Disk writes', 'bytes'),
 }
@@ -30,6 +31,7 @@ LIMITATIONS = [
     'Publish-window CPU is an estimate based on sample overlap from first request to last response. Session CPU includes recovery and quiet time.',
     'RSS, physical footprint and allocation totals measure different things and must be compared separately. Memory units follow the collector.',
     'Network bytes are observed process-level counter increases. Loopback and short-lived sockets may be undercounted. Missing samples are not zero traffic.',
+    'Process energy is the macOS estimated cumulative energy attributed to this PID. Average mW is the recorded mJ change divided by elapsed seconds. It excludes other processes and whole-system costs.',
     'Wakeup fields are cumulative libproc counters. They are unavailable on earlier sessions and cannot establish battery cost.',
     'Disk byte fields are cumulative counters. The report uses their first-to-last increase, excluding any detected counter reset.',
     'Repeat summaries average run means with equal weight. Percentiles shown for individual runs use linear interpolation and are descriptive, especially for short runs.',
@@ -175,7 +177,7 @@ def load_session(path):
         points = [(row['elapsed_s'], row[key]) for row in rows if row[key] is not None]
         stats[key]['slope_mb_per_hour'] = slope(points)
         stats[key]['last_minus_first_mb'] = points[-1][1] - points[0][1] if points else None
-    for key in ('read_bytes', 'write_bytes', 'idle_wakeups', 'interrupt_wakeups'):
+    for key in ('read_bytes', 'write_bytes', 'idle_wakeups', 'interrupt_wakeups', 'energy_mj'):
         values = [row[key] for row in rows if row[key] is not None]
         reset = any(b < a for a, b in zip(values, values[1:]))
         stats[key]['counter_reset'] = reset
@@ -196,6 +198,10 @@ def load_session(path):
         for event in json.loads(connection_file.read_text()):
             if event[0] == 'failure' and len(event) == 6:
                 warnings.append(f'{event[1]} connection failed ({event[3]} {event[4]}), retry decision {event[5]}')
+    energy = stats['energy_mj']['total_delta']
+    if (energy is not None and span > 0 and rows[0]['energy_mj'] is not None
+            and rows[-1]['energy_mj'] is not None):
+        workload['average_process_mw'] = round(energy / span, 4)
     if not diag.get('complete'):
         warnings.append('Collection was incomplete or unverified')
     active_cpu = publish_cpu(path/'published.csv', diag.get('start_wall_time'), rows)
@@ -239,7 +245,7 @@ def group_runs(runs):
         group['run_names'] = [run['name'] for run in members]
         group['repeat_count'] = len(members)
         group['run_means'] = {key: distribution([run['statistics'][key].get('mean') for run in members])
-                              for key in METRICS if key not in ('read_bytes', 'write_bytes', 'idle_wakeups', 'interrupt_wakeups')}
+                              for key in METRICS if key not in ('read_bytes', 'write_bytes', 'idle_wakeups', 'interrupt_wakeups', 'energy_mj')}
         output.append(group)
     return output
 
@@ -290,6 +296,9 @@ def markdown(report):
         for metric in ('idle_wakeups', 'interrupt_wakeups'):
             if run['statistics'][metric].get('total_delta') is not None:
                 out.append('| ' + METRICS[metric][0] + ' | ' + fmt(run['statistics'][metric]['total_delta'], 0) + ' |')
+        energy = run['statistics']['energy_mj']['total_delta']
+        if energy is not None:
+            out.append('| Process energy (mJ) | ' + fmt(energy, 3) + ' |')
         latency = run['workload']['latency_ms']
         out.append('| Observed latency p95 (ms) | ' + fmt(latency.get('p95')) + ' |')
         if run['stacks']:
@@ -313,7 +322,7 @@ HTML = r'''<!doctype html>
 </style>
 <main><div class="eyebrow">Local resource measurements</div><h1>Boring Notch performance</h1><p id="subtitle"></p>
 <div class="panel"><div class="controls"><label>Scenario <select id="scenario"></select></label><label>Metric <select id="metric"></select></label><button id="download">Download summary JSON</button></div><div class="cards" id="cards"></div><svg id="chart" viewBox="0 0 1050 300" role="img" aria-label="Resource timeline"></svg><div class="hover" id="hover">Move over the chart to inspect samples</div><div id="legend" class="legend"></div><p class="note">Elapsed time aligns each run. Gaps indicate missing samples. Metrics use collector units. Cumulative disk counters are shown as recorded.</p></div>
-<div class="panel"><h2>Session comparison</h2><p class="note">Highlighted rows missed deliveries within the recording window. Footprint is the mean physical memory charged to the process.</p><div class="scroll"><table><thead><tr><th>Session</th><th>Revision</th><th>Span</th><th>CPU mean</th><th>CPU p95</th><th>RSS mean</th><th>Footprint</th><th>Publishing CPU</th><th>Processed / accepted</th><th>Clears</th><th>Latency p95</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+<div class="panel"><h2>Session comparison</h2><p class="note">Highlighted rows missed deliveries within the recording window. Footprint is the mean physical memory charged to the process.</p><div class="scroll"><table><thead><tr><th>Session</th><th>Revision</th><th>Span</th><th>CPU mean</th><th>CPU p95</th><th>RSS mean</th><th>Footprint</th><th>Mean mW</th><th>Publishing CPU</th><th>Processed / accepted</th><th>Clears</th><th>Latency p95</th></tr></thead><tbody id="rows"></tbody></table></div></div>
 <div class="panel"><h2>Repeated measurements</h2><p class="note">Groups match the recorded configuration. Each run has equal weight.</p><div class="scroll"><table><thead><tr><th>Scenario</th><th>Revision</th><th>Runs</th><th>CPU mean</th><th>CPU run-mean range</th><th>RSS mean</th></tr></thead><tbody id="groups"></tbody></table></div></div>
 <div class="panel"><h2>Session details</h2><div id="details"></div></div>
 <div class="panel"><h2>How to interpret this report</h2><ul id="limits"></ul></div><p class="note">Generated locally. This report loads no external scripts, fonts or telemetry.</p></main>
@@ -347,6 +356,7 @@ const s=r.statistics,w=r.workload;
 tr($('rows'),[runName(r),String(r.metadata.revision||'Unknown').slice(0,7),
     fmt(r.sample_span_s,0)+' s',fmt(s.cpu_pct.mean,3)+'%',fmt(s.cpu_pct.p95,3)+'%',
     fmt(s.rss_mb.mean)+' MB',fmt(s.footprint_mb.mean)+' MB',
+    fmt(w.average_process_mw,3),
     w.publish_window_cpu_pct==null?'—':fmt(w.publish_window_cpu_pct,3)+'%',
     w.planned?(w.processed??'—')+' / '+(w.accepted??'—'):'—',
     r.metadata.mark_all?w.cleared:'—',w.latency_ms.p95==null?'—':fmt(w.latency_ms.p95)+' ms']);

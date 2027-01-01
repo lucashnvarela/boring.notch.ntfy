@@ -34,6 +34,16 @@ class RUsageV2(ctypes.Structure):
     ]
 
 
+class RUsageV6(RUsageV2):
+    # Darwin sys/resource.h, rusage_info_v6 extends v2. Keep the entire
+    # 464-byte buffer even though only ri_energy_nj (offset 336) is read.
+    _fields_ = [
+        ('qos_and_accounting', ctypes.c_uint64 * 22),
+        ('energy_nj', ctypes.c_uint64),
+        ('remaining', ctypes.c_uint64 * 15),
+    ]
+
+
 class TaskInfo(ctypes.Structure):
     _fields_ = [(name, ctypes.c_uint64) for name in (
         'virtual_size', 'resident_size', 'total_user', 'total_system',
@@ -71,11 +81,16 @@ class ProcessSampler:
         ]
         self.lib.proc_pidinfo.restype = ctypes.c_int
         self.identity = None
+        self.version = 6
 
     def read(self):
-        usage = RUsageV2()
+        usage = RUsageV6()
         ctypes.set_errno(0)
-        if self.lib.proc_pid_rusage(self.pid, 2, ctypes.byref(usage)) != 0:
+        status = self.lib.proc_pid_rusage(self.pid, self.version, ctypes.byref(usage))
+        if status and self.identity is None:
+            self.version = 2
+            status = self.lib.proc_pid_rusage(self.pid, self.version, ctypes.byref(usage))
+        if status:
             code = ctypes.get_errno() or errno.EIO
             raise OSError(code, os.strerror(code), str(self.pid))
         identity = (usage.proc_start_abstime, bytes(usage.uuid))
@@ -103,7 +118,7 @@ def sample(pid: int, directory: Path, duration: float, interval: float = 1):
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     diagnostics = {
-        'pid': pid, 'source': 'libproc proc_pid_rusage v2 + proc_pidinfo taskinfo',
+        'pid': pid, 'source': f'libproc proc_pid_rusage v{collector.version} + proc_pidinfo taskinfo',
         'duration_requested_s': duration, 'interval_s': interval, 'samples': 0,
         'cpu_basis': '100% equals one logical core; CPU may exceed 100%',
         'memory_unit': 'decimal MB (1,000,000 bytes)',
@@ -114,7 +129,7 @@ def sample(pid: int, directory: Path, duration: float, interval: float = 1):
         'start_wall_time': time.time(), 'errors': [],
     }
     fields = ['elapsed_s', 'cpu_pct', 'rss_mb', 'threads', 'read_bytes',
-              'write_bytes', 'footprint_mb', 'idle_wakeups', 'interrupt_wakeups']
+              'write_bytes', 'footprint_mb', 'idle_wakeups', 'interrupt_wakeups', 'energy_mj']
     previous_time = started
     previous_cpu = initial.user_time + initial.system_time
     last_time = started
@@ -137,6 +152,9 @@ def sample(pid: int, directory: Path, duration: float, interval: float = 1):
                     'cpu_pct': '' if cpu_pct is None else f'{cpu_pct:.6f}',
                     'rss_mb': f'{usage.resident_size / 1e6:.6f}',
                     'threads': '' if threads is None else threads,
+                    'energy_mj': ((usage.energy_nj - initial.energy_nj) / 1e6
+                                  if collector.version == 6 and initial.energy_nj > 0
+                                  and usage.energy_nj >= initial.energy_nj else ''),
                     'idle_wakeups': usage.pkg_idle_wkups - initial.pkg_idle_wkups,
                     'interrupt_wakeups': usage.interrupt_wkups - initial.interrupt_wkups,
                     'read_bytes': max(0, usage.diskio_bytesread - initial.diskio_bytesread),

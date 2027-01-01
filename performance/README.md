@@ -67,3 +67,9 @@ BENCH_UPSTREAM=1 ./performance/scripts/profile.sh idle --duration 65
 ```
 
 See the [source review](REVIEW.md) for profiling hypotheses and matched workloads.
+
+## Process energy on macOS
+
+Power Profiler does not support macOS targets. Standard sessions use the Darwin `RUSAGE_INFO_V6` process energy counter when available and fall back to v2 for resource collection on older systems. The collector subtracts the starting counter and converts nanojoules to millijoules. The report divides this change by the measured duration for average milliwatts. Unsupported counters stay blank. Do not equate this estimate to battery discharge, display power or system-wide energy.
+
+For matched workloads run `./performance/scripts/profile.sh idle ntfy-multi --duration 65` and `./performance/scripts/profile.sh ntfy-burst ntfy-previews`. Compare untraced runs under the same power conditions. The second burst includes normal preview sound.

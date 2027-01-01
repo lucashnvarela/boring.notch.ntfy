@@ -90,7 +90,7 @@ enum NtfyAuthMethod: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-enum NtfyAuthConfig: Codable, Equatable, Defaults.Serializable {
+enum NtfyAuthConfig: Codable, Equatable, Sendable {
     case none
     case basic(username: String, password: String)
     case token(String)
@@ -173,8 +173,6 @@ extension Defaults.Keys {
     static let ntfyTopicPreferences = Key<[String: NtfyTopicPreferences]>("ntfyTopicPreferences", default: [:])
     static let ntfyPreviewSeconds = Key<Int>("ntfyPreviewSeconds", default: 3)
     static let ntfyEnableSneakPeek = Key<Bool>("ntfyEnableSneakPeek", default: false)
-    static let ntfyNeedsCredentials = Key<Bool>("ntfyNeedsCredentials", default: false)
-    static let ntfyAuthentication = Key<NtfyAuthConfig>("ntfyAuthentication", default: .none)
 
     // MARK: Battery
     static let showPowerStatusNotifications = Key<Bool>("showPowerStatusNotifications", default: true)

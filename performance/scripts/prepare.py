@@ -102,11 +102,18 @@ patch(manager, '    private var benchmarkCount = 0', """
     private var benchmarkCount = 0""")
 # Only the disposable credential provider supplies the one-time token.
 credentials = app / 'managers/NtfyCredentials.swift'
-patch(credentials, '        try retireLegacySecrets()\n        let origin = try canonicalServer(input)', '''
+s = credentials.read_text()
+a = s.index('    static func load(server input:')
+b = s.index('    static func configuration(', a)
+credentials.write_text(s[:a] + '''    static func load(server input: String) throws -> NtfyServerConfiguration {
         let origin = try canonicalServer(input)
         guard origin == "http://127.0.0.1:" + (ProcessInfo.processInfo.environment["BENCH_PORT"] ?? "") else {
             throw CredentialError.invalidServer
-        }''')
+        }
+        return try NtfyServerConfiguration(origin: origin, auth: .none)
+    }
+
+''' + s[b:])
 url = app / 'managers/NtfyURLBuilder.swift'
 patch(url, '        var request = URLRequest(url: url)', '''
         guard url.host == "127.0.0.1", let token = ProcessInfo.processInfo.environment["BENCH_TOKEN"],

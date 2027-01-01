@@ -415,6 +415,7 @@ struct ContentView: View {
                     HStack(alignment: .top) {
                         if coordinator.expandingView.show
                             && coordinator.expandingView.type == .music
+                            && Defaults[.sneakPeekStyles] == .inline
                         {
                             MarqueeText(
                                 .constant(musicManager.songTitle),
@@ -422,11 +423,6 @@ struct ContentView: View {
                                     ? Color(nsColor: musicManager.avgColor) : Color.gray,
                                 minDuration: 0.4,
                                 frameWidth: 100
-                            )
-                            .opacity(
-                                (coordinator.expandingView.show
-                                    && Defaults[.sneakPeekStyles] == .inline)
-                                    ? 1 : 0
                             )
                             Spacer(minLength: vm.closedNotchSize.width)
                             // Song Artist
@@ -437,12 +433,6 @@ struct ContentView: View {
                                     Defaults[.coloredSpectrogram]
                                         ? Color(nsColor: musicManager.avgColor)
                                         : Color.gray
-                                )
-                                .opacity(
-                                    (coordinator.expandingView.show
-                                        && coordinator.expandingView.type == .music
-                                        && Defaults[.sneakPeekStyles] == .inline)
-                                        ? 1 : 0
                                 )
                         }
                     }

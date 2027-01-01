@@ -71,6 +71,7 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     let tags: [String]?
     let displayTitle: String
     let displayBody: String
+    let displayTags: String
     let time: Date
     let priority: NtfyMessagePriority
     let event: NtfyMessageEvent
@@ -94,7 +95,8 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
         title = try c.decodeIfPresent(String.self, forKey: .title)
         body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
         tags = try? c.decode([String].self, forKey: .tags)
-        let prefix = NtfyEmoji.prefix(for: tags)
+        let (prefix, hashtags) = NtfyEmoji.formatTags(tags)
+        displayTags = hashtags
         if let title, !title.isEmpty {
             displayTitle = prefix + NtfyEmoji.expand(title)
             displayBody = NtfyEmoji.expand(body)
@@ -132,16 +134,33 @@ private enum NtfyEmoji {
 
     private static let emojiValues = Set(aliases.values)
 
-    static func prefix(for tags: [String]?) -> String {
-        guard let tags else { return "" }
-        let emojis = tags.compactMap { tag -> String? in
-            if let emoji = aliases[tag] { return emoji }
-            if tag.hasPrefix(":"), tag.hasSuffix(":") {
-                return aliases[String(tag.dropFirst().dropLast())]
+    static func formatTags(_ tags: [String]?) -> (prefix: String, hashtags: String) {
+        var emojis: [String] = []
+        var hashtags: [String] = []
+        for rawTag in tags ?? [] {
+            let tag = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !tag.isEmpty else { continue }
+            if let emoji = emoji(for: tag) {
+                emojis.append(emoji)
+            } else {
+                hashtags.append(tag.hasPrefix("#") ? tag : "#" + tag)
             }
-            return emojiValues.contains(tag) ? tag : nil
         }
-        return emojis.isEmpty ? "" : emojis.joined(separator: " ") + " "
+        let prefix = emojis.isEmpty ? "" : emojis.joined(separator: " ") + " "
+        return (prefix, hashtags.joined(separator: ", "))
+    }
+
+    private static func emoji(for tag: String) -> String? {
+        if let emoji = aliases[tag] { return emoji }
+        if tag.hasPrefix(":"), tag.hasSuffix(":") {
+            return aliases[String(tag.dropFirst().dropLast())]
+        }
+        if emojiValues.contains(tag) { return tag }
+        // Native emoji variants such as skin tones may have no shortcode.
+        if tag.count == 1, tag.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0xFE0F }) {
+            return tag
+        }
+        return nil
     }
 
     private static let links = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)

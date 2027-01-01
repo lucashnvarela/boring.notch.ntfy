@@ -65,8 +65,12 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     let id: String
     let sequenceID: String?
     let topic: String
-    let title: String
-    let body: String
+    // Archive the publisher's text so restoring history never adds a second prefix.
+    private let title: String?
+    private let body: String
+    let tags: [String]?
+    let displayTitle: String
+    let displayBody: String
     let time: Date
     let priority: NtfyMessagePriority
     let event: NtfyMessageEvent
@@ -77,7 +81,7 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     var sequenceKey: String { sequenceID ?? id }
 
     enum CodingKeys: String, CodingKey {
-        case id, topic, title, time, priority, event, click, actions
+        case id, topic, title, tags, time, priority, event, click, actions
         case sequenceID = "sequence_id"
         case body = "message"
     }
@@ -87,8 +91,17 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
         id = try c.decode(String.self, forKey: .id)
         sequenceID = try c.decodeIfPresent(String.self, forKey: .sequenceID)
         topic = try c.decode(String.self, forKey: .topic)
-        title = try c.decodeIfPresent(String.self, forKey: .title) ?? topic
+        title = try c.decodeIfPresent(String.self, forKey: .title)
         body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+        tags = try? c.decode([String].self, forKey: .tags)
+        let prefix = NtfyEmoji.prefix(for: tags)
+        if let title, !title.isEmpty {
+            displayTitle = prefix + NtfyEmoji.expand(title)
+            displayBody = NtfyEmoji.expand(body)
+        } else {
+            displayTitle = topic
+            displayBody = prefix + NtfyEmoji.expand(body)
+        }
         time = Date(timeIntervalSince1970: try c.decode(TimeInterval.self, forKey: .time))
         priority = try c.decodeIfPresent(NtfyMessagePriority.self, forKey: .priority) ?? .medium
         event = try c.decode(NtfyMessageEvent.self, forKey: .event)
@@ -103,5 +116,49 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
         }
         actions = buttons
         isRead = false
+    }
+}
+
+private enum NtfyEmoji {
+    // GitHub gemoji aliases from ntfy's scripts/emoji.json, bundled for offline use.
+    private static let aliases: [String: String] = {
+        guard let url = Bundle.main.url(forResource: "NtfyEmoji", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let map = try? JSONDecoder().decode([String: String].self, from: data) else {
+            return [:]
+        }
+        return map
+    }()
+
+    private static let emojiValues = Set(aliases.values)
+
+    static func prefix(for tags: [String]?) -> String {
+        guard let tags else { return "" }
+        let emojis = tags.compactMap { tag -> String? in
+            if let emoji = aliases[tag] { return emoji }
+            if tag.hasPrefix(":"), tag.hasSuffix(":") {
+                return aliases[String(tag.dropFirst().dropLast())]
+            }
+            return emojiValues.contains(tag) ? tag : nil
+        }
+        return emojis.isEmpty ? "" : emojis.joined(separator: " ") + " "
+    }
+
+    private static let links = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    static func expand(_ text: String) -> String {
+        guard text.contains(":") else { return text }
+        let codes = text.matches(of: #/:([a-z0-9_+-]+):/#)
+        guard !codes.isEmpty else { return text }
+        // A shortcode can be part of a URL path or query. Keep link targets intact.
+        let urls = links?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+        let result = NSMutableString(string: text)
+        for code in codes.reversed() {
+            guard let emoji = aliases[String(code.1)] else { continue }
+            let range = NSRange(code.range, in: text)
+            guard !urls.contains(where: { NSIntersectionRange($0.range, range).length > 0 }) else { continue }
+            result.replaceCharacters(in: range, with: emoji)
+        }
+        return result as String
     }
 }

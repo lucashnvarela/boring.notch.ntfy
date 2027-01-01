@@ -13,9 +13,9 @@ struct NtfyMessageBody: View {
     @State private var actionTask: Task<Void, Never>?
 
     private var linkedBody: AttributedString {
-        let text = NSMutableAttributedString(string: message.body)
+        let text = NSMutableAttributedString(string: message.displayBody)
         if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
-            for match in detector.matches(in: message.body, range: NSRange(location: 0, length: text.length)) {
+            for match in detector.matches(in: message.displayBody, range: NSRange(location: 0, length: text.length)) {
                 guard let url = match.url, NtfyActionRequest.webURL(url.absoluteString) != nil else { continue }
                 text.addAttribute(.link, value: url, range: match.range)
             }

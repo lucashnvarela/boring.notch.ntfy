@@ -59,17 +59,29 @@ enum NtfyCredentials {
     }
 
     static func load(server input: String) throws -> NtfyServerConfiguration {
-        try retireLegacySecrets()
         let origin = try canonicalServer(input)
+        guard origin == (try canonicalServer(Defaults[.ntfyServerURL])) else {
+            throw CredentialError.migrationRequired
+        }
+        try retireLegacySecrets()
         let auth: NtfyAuthConfig
-        if let data = try read(account: origin) {
+        let data = try read(account: origin)
+        if let data {
             auth = try JSONDecoder().decode(NtfyAuthConfig.self, from: data)
         } else if Defaults[.ntfyNeedsCredentials] {
             throw CredentialError.migrationRequired
         } else {
             auth = .none
         }
-        return try NtfyServerConfiguration(origin: origin, auth: auth)
+        let config = try NtfyServerConfiguration(origin: origin, auth: auth)
+        // Only prune older entries once the configured record has been decoded and validated.
+        try migrateServerAccounts(keeping: origin)
+        if data != nil, auth == .none {
+            // Previous releases also stored a record for anonymous connections.
+            try delete(account: origin)
+        }
+        if Defaults[.ntfyNeedsCredentials] { Defaults[.ntfyNeedsCredentials] = false }
+        return config
     }
 
     static func configuration(server: String, auth: NtfyAuthConfig) throws -> NtfyServerConfiguration {
@@ -78,7 +90,13 @@ enum NtfyCredentials {
 
     static func save(_ config: NtfyServerConfiguration) throws {
         try retireLegacySecrets()
-        try write(try JSONEncoder().encode(config.auth), account: config.origin)
+        let current = try? canonicalServer(Defaults[.ntfyServerURL])
+        try migrateServerAccounts(keeping: current)
+        if config.auth == .none {
+            if let current { try delete(account: current) }
+        } else {
+            try write(try JSONEncoder().encode(config.auth), from: current, to: config.origin)
+        }
         Defaults[.ntfyServerURL] = config.origin
         Defaults[.ntfyNeedsCredentials] = false
     }
@@ -95,16 +113,44 @@ enum NtfyCredentials {
         if status == errSecItemNotFound { return }
         guard status == errSecSuccess else { throw CredentialError.keychain(status) }
         Defaults[.ntfyNeedsCredentials] = true
-        let deletion = SecItemDelete(legacy)
-        guard deletion == errSecSuccess || deletion == errSecItemNotFound else {
-            throw CredentialError.keychain(deletion)
-        }
+        try delete(account: legacyAccount)
     }
 
-    private static func query(account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+    // Older versions kept one item per origin. Enumerate attributes only and
+    // leave the current item in place, including its existing access controls.
+    private static func migrateServerAccounts(keeping current: String?) throws {
+        guard !Defaults[.ntfyMigratedServerCredentials] else { return }
+        var attributes = query()
+        attributes[kSecReturnAttributes as String] = true
+        attributes[kSecMatchLimit as String] = kSecMatchLimitAll
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(attributes as CFDictionary, &result)
+        if status != errSecItemNotFound {
+            guard status == errSecSuccess else { throw CredentialError.keychain(status) }
+            guard let items = result as? [[String: Any]] else { throw CredentialError.keychain(errSecDecode) }
+            for item in items {
+                guard let account = item[kSecAttrAccount as String] as? String,
+                      account != current, (try? canonicalServer(account)) == account else { continue }
+                try delete(account: account)
+            }
+        }
+        Defaults[.ntfyMigratedServerCredentials] = true
+    }
+
+    private static func query(account: String? = nil) -> [String: Any] {
+        var attributes: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service
+        ]
+        if let account { attributes[kSecAttrAccount as String] = account }
+        return attributes
+    }
+
+    private static func delete(account: String) throws {
+        let status = SecItemDelete(query(account: account) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw CredentialError.keychain(status)
+        }
     }
 
     private static func read(account: String) throws -> Data? {
@@ -120,15 +166,18 @@ enum NtfyCredentials {
         return data
     }
 
-    private static func write(_ data: Data, account: String) throws {
-        let attributes = query(account: account)
-        let update = [kSecValueData as String: data]
-        var status = SecItemUpdate(attributes as CFDictionary, update as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = attributes
-            item[kSecValueData as String] = data
-            status = SecItemAdd(item as CFDictionary, nil)
+    private static func write(_ data: Data, from current: String?, to origin: String) throws {
+        // Replace the origin and secret together. A failed update leaves the
+        // previous server usable and never pairs its credentials with a new URL.
+        if let current {
+            let update: [String: Any] = [kSecAttrAccount as String: origin, kSecValueData as String: data]
+            let status = SecItemUpdate(query(account: current) as CFDictionary, update as CFDictionary)
+            if status == errSecSuccess { return }
+            guard status == errSecItemNotFound else { throw CredentialError.keychain(status) }
         }
+        var item = query(account: origin)
+        item[kSecValueData as String] = data
+        let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else { throw CredentialError.keychain(status) }
     }
 }

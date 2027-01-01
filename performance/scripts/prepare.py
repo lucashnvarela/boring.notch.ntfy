@@ -48,8 +48,17 @@ patch(manager, '        setupSettingsObserver()', '''
         Defaults[.ntfyServerURL] = origin
         Defaults[.ntfyEnabledTopics] = [origin + "/benchmark": topics]
         Defaults[.ntfyEnableSneakPeek] = env["BENCH_PREVIEW"] == "1"
+        Defaults[.ntfyPreviewSeconds] = 3
+        Defaults[.ntfyTopicPreferences] = Dictionary(uniqueKeysWithValues: topics.map { topic in
+            let key = NtfyTopicPreferences.key(account: origin + "/benchmark", topic: topic)
+            return (key, NtfyTopicPreferences(sound: env["BENCH_SOUND"] == "1"))
+        })
         Defaults[.boringNtfy] = !topics.isEmpty
         setupSettingsObserver()''')
+patch(app / 'managers/NtfyNotifications.swift', '            viewModel.present(unread)', '''
+            viewModel.present(unread)
+            print("BENCH preview", Date().timeIntervalSince1970, settings.sound ? "sound" : "silent")
+            fflush(stdout)''')
 patch(manager, '        let inserted = viewModel.apply(message)', '''
         let inserted = viewModel.apply(message)
         if inserted || message.event == .message_clear {

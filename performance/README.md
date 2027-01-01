@@ -41,11 +41,12 @@ Open `performance/results/comparison/report.html` for the interactive comparison
 | ntfy-reads | 25 s | 100 messages, then the app marks all four topics read |
 | ntfy-recovery | 35 s | Restart server, then publish 50 messages |
 | ntfy-recovery-experiment | 35 s | Repeat the same restart with ENOTCONN retry enabled only in the temporary build |
+| ntfy-silent | 25 s | Burst with visible previews and topic sound disabled |
 | ntfy-previews | 25 s | Burst with visible previews and normal notification sound |
 | ntfy-sustained | 320 s | 3,000 messages over five minutes |
 | media, interaction | 120 s | Operator-driven playback or notch interaction as specified in the scenario |
 
-Messages rotate through five priorities. Every fourth message has a loopback URL and a view action. Synthetic actions are never invoked. Previews are disabled except in the preview scenario. The read workload uses the same manager action as the inbox without simulating mouse input. Keep bulk-read batches within the 50-message retention limit per topic. Recovery publishes against the restarted server, so individual messages may arrive through history or live delivery.
+Messages rotate through five priorities. Every fourth message has a loopback URL and a view action. Synthetic actions are never invoked. Previews are disabled except in ntfy-silent and ntfy-previews. The read workload uses the same manager action as the inbox without simulating mouse input. Keep bulk-read batches within the 50-message retention limit per topic. Recovery publishes against the restarted server, so individual messages may arrive through history or live delivery.
 
 The runner returns a nonzero exit code for a delivery mismatch and preserves evidence. Multiple requested scenarios continue after a mismatch. Compare `ntfy-recovery` and `ntfy-recovery-experiment` separately. The experimental switch affects only the WebSocket failure decision in the disposable copy. `connections.json` records the failure domain, code and retry decision. `restart.json` records the server restart window.
 
@@ -72,4 +73,8 @@ See the [source review](REVIEW.md) for profiling hypotheses and matched workload
 
 Power Profiler does not support macOS targets. Standard sessions use the Darwin `RUSAGE_INFO_V6` process energy counter when available and fall back to v2 for resource collection on older systems. The collector subtracts the starting counter and converts nanojoules to millijoules. The report divides this change by the measured duration for average milliwatts. Unsupported counters stay blank. Do not equate this estimate to battery discharge, display power or system-wide energy.
 
-For matched workloads run `./performance/scripts/profile.sh idle ntfy-multi --duration 65` and `./performance/scripts/profile.sh ntfy-burst ntfy-previews`. Compare untraced runs under the same power conditions. The second burst includes normal preview sound.
+For matched workloads run `./performance/scripts/profile.sh idle ntfy-multi --duration 65` and `./performance/scripts/profile.sh ntfy-burst ntfy-silent ntfy-previews`. Compare untraced runs under the same power conditions. Rotate the order across repeats.
+
+Rebuild the disposable app before comparing previews. Both preview workloads use three-second previews and set the topic sound preference in the profiling bundle. Compare ntfy-silent with ntfy-burst for the cost of preview handling and presentation, then ntfy-previews with ntfy-silent for the incremental sound cost. Check that the preview counts match before comparing.
+
+The runner records `preview_batches` and `sound_requests` in `workload.json` at the point where the app requests presentation. These counters cannot verify that a frame appeared or a sound was audible. The runner reports a mismatch if the requested preview mode was missing or incorrect.

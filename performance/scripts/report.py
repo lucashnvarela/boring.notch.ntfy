@@ -96,7 +96,7 @@ def read_json(path, required=False):
 
 def safe_metadata(metadata):
     # Only export reporting fields. Tokens and arbitrary environment variables stay out.
-    fields = ('scenario', 'revision', 'duration_s', 'hardware', 'macos', 'topics', 'previews',
+    fields = ('scenario', 'revision', 'duration_s', 'hardware', 'macos', 'topics', 'previews', 'preview_sound',
               'build', 'started_at', 'power_source', 'sample_interval_s', 'warmup_s',
               'instrumented', 'server_version', 'hostname', 'notes', 'status', 'pid',
               'memory_unit', 'machine', 'cpu', 'ram_bytes', 'timestamp', 'power', 'processor',
@@ -191,7 +191,7 @@ def load_session(path):
         warnings.append('No samples for ' + ', '.join(missing))
     stacks = read_json(path / 'stacks.json')
     work = read_json(path / 'workload.json')
-    workload = {key: work[key] for key in ('planned', 'accepted', 'processed', 'cleared', 'errors', 'publish_s', 'history_bytes') if key in work}
+    workload = {key: work[key] for key in ('planned', 'accepted', 'processed', 'cleared', 'errors', 'publish_s', 'history_bytes', 'preview_batches', 'sound_requests') if key in work}
     diag = read_json(path / 'collection.json')
     connection_file = path/'connections.json'
     if connection_file.exists():
@@ -223,6 +223,11 @@ def load_session(path):
         warnings.append('The generator reported publishing errors')
     if metadata.get('mark_all') and work.get('cleared') != processed:
         warnings.append('The recorded clear count differs from the number of inserted messages')
+    if 'preview_batches' in work:
+        batches = work['preview_batches']
+        expected_sounds = batches if metadata.get('preview_sound') else 0
+        if bool(batches) != metadata.get('previews') or work.get('sound_requests') != expected_sounds:
+            warnings.append('Recorded preview batches or sound requests differ from the selected mode')
     if not work:
         warnings.append('No workload summary was provided')
     return {'name': path.name, 'metadata': metadata, 'samples': rows,
@@ -232,7 +237,7 @@ def load_session(path):
 
 def group_runs(runs):
     groups = {}
-    fields = ('scenario', 'revision', 'hardware', 'macos', 'topics', 'previews', 'build', 'duration_s', 'warmup_s', 'instrumented',
+    fields = ('scenario', 'revision', 'hardware', 'macos', 'topics', 'previews', 'preview_sound', 'build', 'duration_s', 'warmup_s', 'instrumented',
               'power', 'processor', 'memory_bytes', 'trace', 'ntfy', 'rate', 'messages', 'bytes',
               'mark_all', 'recovery', 'retry_enotconn', 'manual')
     for run in runs:

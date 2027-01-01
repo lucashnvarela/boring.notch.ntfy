@@ -29,6 +29,12 @@ struct NtfyMessageBody: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
+            if !message.displayTags.isEmpty {
+                Text(verbatim: message.displayTags)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
             if let click = message.click, let url = NtfyActionRequest.webURL(click) {
                 Button("Open link") { openURL(url) }
                     .help(url.absoluteString)

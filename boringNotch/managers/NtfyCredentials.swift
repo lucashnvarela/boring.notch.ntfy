@@ -20,7 +20,7 @@ enum NtfyCredentials {
     enum CredentialError: LocalizedError {
         case invalidServer
         case insecureServer
-        case migrationRequired
+        case serverMismatch
         case keychain(OSStatus)
 
         var errorDescription: String? {
@@ -29,7 +29,7 @@ enum NtfyCredentials {
                 return String(localized: "Enter only the server URL, e.g. https://ntfy.sh")
             case .insecureServer:
                 return String(localized: "Passwords and tokens require HTTPS.")
-            case .migrationRequired:
+            case .serverMismatch:
                 return String(localized: "Re-enter your credentials for this server.")
             case .keychain(let status):
                 return String(localized: "Keychain error (\(String(status)))")
@@ -38,7 +38,6 @@ enum NtfyCredentials {
     }
 
     private static let service = "theboringteam.boringnotch.ntfy"
-    private static let legacyAccount = "legacy-unbound-credentials"
 
     private static func canonicalServer(_ server: String) throws -> String {
         let input = server.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -61,14 +60,11 @@ enum NtfyCredentials {
     static func load(server input: String) throws -> NtfyServerConfiguration {
         let origin = try canonicalServer(input)
         guard origin == (try canonicalServer(Defaults[.ntfyServerURL])) else {
-            throw CredentialError.migrationRequired
+            throw CredentialError.serverMismatch
         }
-        try retireLegacySecrets()
         let auth: NtfyAuthConfig
         if let data = try read(account: origin) {
             auth = try JSONDecoder().decode(NtfyAuthConfig.self, from: data)
-        } else if Defaults[.ntfyNeedsCredentials] {
-            throw CredentialError.migrationRequired
         } else {
             auth = .none
         }
@@ -80,7 +76,6 @@ enum NtfyCredentials {
     }
 
     static func save(_ config: NtfyServerConfiguration) throws {
-        try retireLegacySecrets()
         let current = try? canonicalServer(Defaults[.ntfyServerURL])
         // An older installation may already have a record at the destination.
         // Never reuse it, especially when switching to anonymous access.
@@ -91,22 +86,6 @@ enum NtfyCredentials {
             try write(try JSONEncoder().encode(config.auth), from: current, to: config.origin)
         }
         Defaults[.ntfyServerURL] = config.origin
-        Defaults[.ntfyNeedsCredentials] = false
-    }
-
-    // Unbound secrets cannot safely authenticate any origin. Retain only the
-    // re-entry requirement, including across interruptions during migration.
-    private static func retireLegacySecrets() throws {
-        if Defaults[.ntfyAuthentication] != .none {
-            Defaults[.ntfyNeedsCredentials] = true
-            Defaults[.ntfyAuthentication] = .none
-        }
-        let legacy = query(account: legacyAccount) as CFDictionary
-        let status = SecItemCopyMatching(legacy, nil)
-        if status == errSecItemNotFound { return }
-        guard status == errSecSuccess else { throw CredentialError.keychain(status) }
-        Defaults[.ntfyNeedsCredentials] = true
-        try delete(account: legacyAccount)
     }
 
     private static func query(account: String) -> [String: Any] {

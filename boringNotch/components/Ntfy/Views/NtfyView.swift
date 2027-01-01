@@ -308,38 +308,45 @@ private struct NtfyMessageDetail: View {
                 Text(message.displayTitle)
                     .font(.headline)
                     .foregroundStyle(.white)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        topic
+                        priorityAndTime
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        topic
+                        priorityAndTime
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
                 NtfyMessageBody(message: message)
                     .id(message.id)
-                HStack {
-                    Text("topic")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                    Text(message.topic)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                HStack {
-                    Text("time")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                    Text(Self.dateFormatter.string(from: message.time))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                HStack {
-                    Text("priority")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                    Text(message.priority.label)
-                        .font(.caption)
-                        .foregroundStyle(message.priority.color)
-                }
             }
         }
         .scrollIndicators(.never)
+    }
+
+    private var topic: some View {
+        Text(message.topic)
+            .fontWeight(.medium)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var priorityAndTime: some View {
+        HStack(spacing: 0) {
+            Text(message.priority.label.capitalized)
+                .fontWeight(.semibold)
+                .foregroundStyle(message.priority.color)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(message.priority.color.opacity(0.16), in: Capsule())
+                .fixedSize()
+            Spacer(minLength: 6)
+            Text(Self.dateFormatter.string(from: message.time))
+                .monospacedDigit()
+                .fixedSize()
+        }
     }
 }
 

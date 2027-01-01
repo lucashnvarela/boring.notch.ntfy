@@ -23,8 +23,14 @@ final class NtfyHistory: ObservableObject {
         try await storage.load(account: account)
     }
 
-    func save(account: String, topics: [String: NtfyTopic.Snapshot], immediately: Bool) {
-        storage.save(account: account, topics: topics, immediately: immediately)
+    enum SavePolicy {
+        case incomingMessage
+        case stateChange
+        case immediate
+    }
+
+    func save(account: String, topics: [String: NtfyTopic.Snapshot], policy: SavePolicy) {
+        storage.save(account: account, topics: topics, policy: policy)
     }
 
     private struct Archive: Codable {
@@ -54,7 +60,10 @@ final class NtfyHistory: ObservableObject {
         private let queue = DispatchQueue(label: "theboringteam.boringnotch.ntfy-history", qos: .utility)
         private let report: @Sendable (String, String?) -> Void
         private var pending: [String: [String: NtfyTopic.Snapshot]] = [:]
-        private var scheduled: DispatchWorkItem?
+        private var flushDeadline: DispatchTime?
+        private var quietUntil = DispatchTime.now()
+        private let quietPeriod = DispatchTimeInterval.milliseconds(500)
+        private let maximumBatchDelay = DispatchTimeInterval.seconds(2)
         private var terminationObserver: NSObjectProtocol?
         private let maximumArchiveBytes = 32 * 1024 * 1024
 
@@ -73,18 +82,35 @@ final class NtfyHistory: ObservableObject {
             if let terminationObserver { NotificationCenter.default.removeObserver(terminationObserver) }
         }
 
-        func save(account: String, topics: [String: NtfyTopic.Snapshot], immediately: Bool) {
+        func save(account: String, topics: [String: NtfyTopic.Snapshot], policy: SavePolicy) {
             queue.async { [self] in
                 pending[account] = topics
-                if immediately {
+                if policy == .immediate {
                     flush(account: account)
                     return
                 }
-                guard scheduled == nil else { return }
-                let work = DispatchWorkItem { [weak self] in self?.flushPending() }
-                scheduled = work
-                // Subsequent arrivals update the snapshot without postponing this deadline.
-                queue.asyncAfter(deadline: .now() + .milliseconds(500), execute: work)
+
+                // Only incoming messages may extend the batch. Read state, deletes and
+                // cursor changes keep the next scheduled flush even if more messages arrive.
+                let now = DispatchTime.now()
+                quietUntil = now + quietPeriod
+                if flushDeadline == nil {
+                    flushDeadline = now + maximumBatchDelay
+                    scheduleFlush(at: quietUntil)
+                }
+                if policy == .stateChange { flushDeadline = now }
+            }
+        }
+
+        private func scheduleFlush(at time: DispatchTime) {
+            queue.asyncAfter(deadline: time) { [weak self] in
+                guard let self, let deadline = self.flushDeadline else { return }
+                let next = min(deadline, self.quietUntil)
+                if next > .now() {
+                    self.scheduleFlush(at: next)
+                } else {
+                    self.flushPending()
+                }
             }
         }
 
@@ -109,8 +135,7 @@ final class NtfyHistory: ObservableObject {
         }
 
         private func flushPending() {
-            scheduled?.cancel()
-            scheduled = nil
+            flushDeadline = nil
             for account in Array(pending.keys) { flush(account: account) }
         }
 

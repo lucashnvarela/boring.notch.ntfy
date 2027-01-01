@@ -52,11 +52,11 @@ final class NtfyStateViewModel: ObservableObject {
         }
     }
 
-    private func persist(immediately: Bool = false) {
+    private func persist(_ policy: NtfyHistory.SavePolicy = .stateChange) {
         guard let historyAccount else { return }
         var snapshots = inactiveHistory
         for topic in topics { snapshots[topic.id] = topic.snapshot }
-        NtfyHistory.shared.save(account: historyAccount, topics: snapshots, immediately: immediately)
+        NtfyHistory.shared.save(account: historyAccount, topics: snapshots, policy: policy)
     }
 
     var hasStoredMessages: Bool {
@@ -66,13 +66,13 @@ final class NtfyStateViewModel: ObservableObject {
     func clearAllHistory() {
         for index in topics.indices { topics[index].clearHistory() }
         inactiveHistory = inactiveHistory.mapValues { $0.cleared() }
-        persist(immediately: true)
+        persist(.immediate)
     }
 
     func clearHistory(for topic: String) {
         guard let index = topics.firstIndex(where: { $0.id == topic }) else { return }
         topics[index].clearHistory()
-        persist(immediately: true)
+        persist(.immediate)
     }
 
     func unsubscribeAll() {
@@ -95,7 +95,7 @@ final class NtfyStateViewModel: ObservableObject {
         switch message.event {
         case .message, .message_delete, .message_clear:
             let inserted = topics[index].apply(message)
-            persist()
+            persist(message.event == .message ? .incomingMessage : .stateChange)
             return inserted
         default:
             return false

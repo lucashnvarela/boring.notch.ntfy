@@ -71,6 +71,11 @@ actor NtfyWebSocketClient {
                         }
                         throw NtfyError.httpError(response.statusCode)
                     }
+                    // Darwin can report a closed WebSocket as a POSIX error on receive.
+                    let cause = error as NSError
+                    if cause.domain == NSPOSIXErrorDomain, cause.code == Int(ENOTCONN) {
+                        throw URLError(.networkConnectionLost, userInfo: [NSUnderlyingErrorKey: error])
+                    }
                     throw error
                 }
                 if let heartbeatFailure { throw heartbeatFailure }

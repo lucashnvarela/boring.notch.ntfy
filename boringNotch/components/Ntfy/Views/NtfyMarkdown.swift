@@ -4,6 +4,10 @@ import AppKit
 /// Never pass through attachments, remote image URLs or arbitrary link schemes.
 @MainActor
 enum NtfyMarkdown {
+    static let codeBlock = NSAttributedString.Key("ntfy.codeBlock")
+    static let inlineCode = NSAttributedString.Key("ntfy.inlineCode")
+    static let blockPadding: CGFloat = 6
+
     static func render(_ body: AttributedString, prefix: String, singleLine: Bool) -> NSAttributedString {
         let font = NSFont.preferredFont(forTextStyle: singleLine ? .caption1 : .callout)
         let base: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.secondaryLabelColor]
@@ -43,11 +47,14 @@ enum NtfyMarkdown {
 
             guard !text.isEmpty else { continue }
             if singleLine { text = text.replacingOccurrences(of: "\n", with: " ") }
+            var paragraphStart = result.length
             if !hasContent || previousBlock != block.id {
-                if hasContent {
+                if hasContent || (!singleLine && block.isCode && !prefix.isEmpty) {
+                    // Keep a leading notification emoji out of the copyable code block.
                     result.append(NSAttributedString(string: singleLine ? " " : "\n", attributes: base))
                 }
                 if !singleLine {
+                    paragraphStart = result.length
                     var marker = block.quoted ? "│ " : ""
                     if block.item != previousItem { marker += block.marker }
                     result.append(NSAttributedString(string: marker, attributes: base))
@@ -59,11 +66,31 @@ enum NtfyMarkdown {
             if !singleLine {
                 attributes[.font] = block.styledFont(font, inline: inline)
                 if block.heading != nil { attributes[.foregroundColor] = NSColor.labelColor }
-                if code { attributes[.backgroundColor] = NSColor.quaternaryLabelColor }
+                if code { attributes[block.isCode ? codeBlock : inlineCode] = true }
             }
             result.append(NSAttributedString(string: text, attributes: attributes))
+            if block.isCode && !singleLine {
+                styleCodeBlock(in: result, from: paragraphStart)
+            }
         }
         return result
+    }
+
+    // Keep literal line breaks for copying. Only the outside edges need vertical spacing.
+    private static func styleCodeBlock(in result: NSMutableAttributedString, from start: Int) {
+        let string = result.string as NSString
+        var index = start
+        while index < string.length {
+            let range = string.paragraphRange(for: NSRange(location: index, length: 1))
+            let style = NSMutableParagraphStyle()
+            style.firstLineHeadIndent = 8
+            style.headIndent = 8
+            style.tailIndent = -8
+            if index == start { style.paragraphSpacingBefore = blockPadding + 3 }
+            if NSMaxRange(range) == string.length { style.paragraphSpacing = blockPadding + 3 }
+            result.addAttribute(.paragraphStyle, value: style, range: range)
+            index = NSMaxRange(range)
+        }
     }
 
     private struct Block {

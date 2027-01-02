@@ -258,10 +258,9 @@ private struct NtfyMessagesList: View {
 private struct NtfyMessageItem: View {
     let message: NtfyMessage
     let isSelected: Bool
-    @State private var isHovered = false
 
     var body: some View {
-        let isDimmed = message.isRead && !isSelected && !isHovered
+        let isDimmed = message.isRead && !isSelected
         HStack(spacing: 4) {
             Rectangle()
                 .fill(message.priority.color)
@@ -291,7 +290,6 @@ private struct NtfyMessageItem: View {
                 .fill(isSelected ? Color(nsColor: .secondarySystemFill) : .clear)
         )
         .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
     }
 }
 

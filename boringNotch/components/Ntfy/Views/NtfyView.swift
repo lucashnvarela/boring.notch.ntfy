@@ -271,7 +271,7 @@ private struct NtfyMessageItem: View {
                     .fontWeight(.medium)
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                NtfyBodyText(text: message.displayBody.trimmingCharacters(in: .newlines), singleLine: true)
+                NtfyBodyText(content: message.displayBody, singleLine: true)
                     .equatable()
             }
             Spacer(minLength: 4)

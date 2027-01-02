@@ -69,7 +69,7 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     private let title: String?
     private let body: String
     let tags: [String]?
-    let displayTitle: String
+    let displayTitle: String?
     let displayBody: String
     let displayTags: String
     let time: Date
@@ -97,11 +97,11 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
         tags = try? c.decode([String].self, forKey: .tags)
         let (prefix, hashtags) = NtfyEmoji.formatTags(tags)
         displayTags = hashtags
-        if let title, !title.isEmpty {
+        if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             displayTitle = prefix + NtfyEmoji.expand(title)
             displayBody = NtfyEmoji.expand(body)
         } else {
-            displayTitle = topic
+            displayTitle = nil
             displayBody = prefix + NtfyEmoji.expand(body)
         }
         time = Date(timeIntervalSince1970: try c.decode(TimeInterval.self, forKey: .time))
@@ -147,7 +147,7 @@ private enum NtfyEmoji {
             }
         }
         let prefix = emojis.isEmpty ? "" : emojis.joined(separator: " ") + " "
-        return (prefix, hashtags.joined(separator: ", "))
+        return (prefix, hashtags.joined(separator: " "))
     }
 
     private static func emoji(for tag: String) -> String? {

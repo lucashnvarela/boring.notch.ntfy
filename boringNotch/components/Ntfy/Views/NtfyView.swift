@@ -266,7 +266,7 @@ private struct NtfyMessageItem: View {
                 .frame(width: 3)
                 .cornerRadius(1.5)
             VStack(alignment: .leading, spacing: 2) {
-                Text(message.displayTitle)
+                Text(message.displayTitle ?? message.topic)
                     .font(.callout)
                     .fontWeight(.medium)
                     .foregroundStyle(.white)
@@ -304,42 +304,42 @@ private struct NtfyMessageDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(message.displayTitle)
-                    .font(.headline)
-                    .foregroundStyle(.white)
+            VStack(alignment: .leading, spacing: 8) {
+                header
                 NtfyMessageBody(message: message)
                     .id(message.id)
-                HStack {
-                    Text("topic")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                    Text(message.topic)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                HStack {
-                    Text("time")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                    Text(Self.dateFormatter.string(from: message.time))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                HStack {
-                    Text("priority")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    Spacer()
-                    Text(message.priority.label)
-                        .font(.caption)
-                        .foregroundStyle(message.priority.color)
-                }
             }
         }
         .scrollIndicators(.never)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(message.topic)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(message.priority.label.capitalized)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(message.priority.color)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(message.priority.color.opacity(0.16), in: Capsule())
+                    .fixedSize()
+            }
+            .font(.caption)
+            if let title = message.displayTitle {
+                Text(title)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            Text(Self.dateFormatter.string(from: message.time))
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
     }
 }
 

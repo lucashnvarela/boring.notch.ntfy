@@ -203,6 +203,8 @@ private struct NtfyTopicRow: View {
 }
 
 private struct NtfyMessagesList: View {
+    @Environment(\.calendar) private var calendar
+    @State private var referenceDate = Date.now
     @Binding var selectedMessageID: String?
     let messages: [NtfyMessage]
     let onSelect: (NtfyMessage) -> Void
@@ -220,18 +222,25 @@ private struct NtfyMessagesList: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {
+                let groups = Dictionary(grouping: messages) { calendar.startOfDay(for: $0.time) }
+                let today = calendar.startOfDay(for: referenceDate)
                 GeometryReader { viewport in
                     ScrollView {
                         LazyVStack(spacing: 2) {
-                            ForEach(messages) { message in
-                                NtfyMessageItem(
-                                    message: message,
-                                    isSelected: selectedMessageID == message.id,
-                                )
-                                .onTapGesture {
-                                    onSelect(message)
+                            ForEach(groups.keys.sorted(by: >), id: \.self) { day in
+                                if groups.count > 1 || day != today {
+                                    daySeparator(day, today: today)
                                 }
-                                .transition(.move(edge: .top).combined(with: .opacity))
+                                ForEach(groups[day, default: []]) { message in
+                                    NtfyMessageItem(
+                                        message: message,
+                                        isSelected: selectedMessageID == message.id
+                                    )
+                                    .onTapGesture {
+                                        onSelect(message)
+                                    }
+                                    .transition(.move(edge: .top).combined(with: .opacity))
+                                }
                             }
                         }
                         .animation(.smooth, value: messages.count)
@@ -252,6 +261,28 @@ private struct NtfyMessagesList: View {
                 }
             }
         }
+        .onAppear { referenceDate = .now }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            referenceDate = .now
+        }
+    }
+
+    private func daySeparator(_ day: Date, today: Date) -> some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(.quaternary).frame(height: 1)
+            if day == today {
+                Text("Today")
+            } else if day == calendar.date(byAdding: .day, value: -1, to: today) {
+                Text("Yesterday")
+            } else {
+                Text(day, format: .dateTime.day().month().year())
+            }
+            Rectangle().fill(.quaternary).frame(height: 1)
+        }
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
     }
 }
 
@@ -267,19 +298,20 @@ private struct NtfyMessageItem: View {
                 .frame(width: 3)
                 .cornerRadius(1.5)
             VStack(alignment: .leading, spacing: 2) {
-                Text(message.displayTitle ?? message.topic)
-                    .font(.callout)
-                    .fontWeight(message.isRead ? .regular : .medium)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(message.displayTitle ?? message.topic)
+                        .font(.callout)
+                        .fontWeight(message.isRead ? .regular : .medium)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text(message.time, style: .time)
+                        .font(.caption)
+                        .fixedSize()
+                }
+                .foregroundStyle(.white)
                 NtfyBodyText(content: message.displayBody, singleLine: true)
                     .equatable()
             }
-            Spacer(minLength: 4)
-            Text(message.time, style: .time)
-                .font(.caption)
-                .foregroundColor(.white)
-                .frame(width: 30, height: 30, alignment: .top)
         }
         .opacity(isDimmed ? 0.65 : 1)
         .animation(.easeInOut(duration: 0.18), value: isDimmed)

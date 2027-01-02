@@ -147,7 +147,7 @@ private enum NtfyEmoji {
             }
         }
         let prefix = emojis.isEmpty ? "" : emojis.joined(separator: " ") + " "
-        return (prefix, hashtags.joined(separator: ", "))
+        return (prefix, hashtags.joined(separator: " "))
     }
 
     private static func emoji(for tag: String) -> String? {

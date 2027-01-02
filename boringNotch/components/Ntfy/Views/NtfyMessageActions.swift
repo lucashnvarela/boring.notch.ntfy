@@ -32,7 +32,7 @@ struct NtfyMessageBody: View {
             if !message.displayTags.isEmpty {
                 Text(verbatim: message.displayTags)
                     .font(.caption)
-                    .foregroundStyle(Color.accentColor.opacity(0.85))
+                    .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
             if let click = message.click, let url = NtfyActionRequest.webURL(click) {

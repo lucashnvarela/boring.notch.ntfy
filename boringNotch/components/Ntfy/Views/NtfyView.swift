@@ -304,22 +304,8 @@ private struct NtfyMessageDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(message.displayTitle)
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 6) {
-                        topic
-                        priorityAndTime
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        topic
-                        priorityAndTime
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                header
                 NtfyMessageBody(message: message)
                     .id(message.id)
             }
@@ -327,25 +313,30 @@ private struct NtfyMessageDetail: View {
         .scrollIndicators(.never)
     }
 
-    private var topic: some View {
-        Text(message.topic)
-            .fontWeight(.medium)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var priorityAndTime: some View {
-        HStack(spacing: 0) {
-            Text(message.priority.label.capitalized)
-                .fontWeight(.semibold)
-                .foregroundStyle(message.priority.color)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(message.priority.color.opacity(0.16), in: Capsule())
-                .fixedSize()
-            Spacer(minLength: 6)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(message.topic)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(message.priority.label.capitalized)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(message.priority.color)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(message.priority.color.opacity(0.16), in: Capsule())
+                    .fixedSize()
+            }
+            .font(.caption)
+            Text(message.displayTitle)
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white)
             Text(Self.dateFormatter.string(from: message.time))
+                .font(.caption2)
                 .monospacedDigit()
-                .fixedSize()
+                .foregroundStyle(.secondary)
         }
     }
 }

@@ -268,8 +268,7 @@ private struct NtfyMessagesList: View {
     }
 
     private func daySeparator(_ day: Date, today: Date) -> some View {
-        HStack(spacing: 8) {
-            Rectangle().fill(.quaternary).frame(height: 1)
+        Group {
             if day == today {
                 Text("Today")
             } else if day == calendar.date(byAdding: .day, value: -1, to: today) {
@@ -277,10 +276,10 @@ private struct NtfyMessagesList: View {
             } else {
                 Text(day, format: .dateTime.day().month().year())
             }
-            Rectangle().fill(.quaternary).frame(height: 1)
         }
-        .font(.caption2)
+        .font(.caption2.weight(.light))
         .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .center)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
     }

@@ -266,7 +266,7 @@ private struct NtfyMessageItem: View {
                 .frame(width: 3)
                 .cornerRadius(1.5)
             VStack(alignment: .leading, spacing: 2) {
-                Text(message.displayTitle)
+                Text(message.displayTitle ?? message.topic)
                     .font(.callout)
                     .fontWeight(.medium)
                     .foregroundStyle(.white)
@@ -330,9 +330,11 @@ private struct NtfyMessageDetail: View {
                     .fixedSize()
             }
             .font(.caption)
-            Text(message.displayTitle)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(.white)
+            if let title = message.displayTitle {
+                Text(title)
+                    .font(.headline.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
             Text(Self.dateFormatter.string(from: message.time))
                 .font(.caption2)
                 .monospacedDigit()

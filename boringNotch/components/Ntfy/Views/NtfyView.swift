@@ -258,17 +258,19 @@ private struct NtfyMessagesList: View {
 private struct NtfyMessageItem: View {
     let message: NtfyMessage
     let isSelected: Bool
+    @State private var isHovered = false
 
     var body: some View {
+        let isDimmed = message.isRead && !isSelected && !isHovered
         HStack(spacing: 4) {
             Rectangle()
-                .fill(message.isRead ? message.priority.color.opacity(0.65) : message.priority.color)
+                .fill(message.priority.color)
                 .frame(width: 3)
                 .cornerRadius(1.5)
             VStack(alignment: .leading, spacing: 2) {
                 Text(message.displayTitle ?? message.topic)
                     .font(.callout)
-                    .fontWeight(.medium)
+                    .fontWeight(message.isRead ? .regular : .medium)
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 NtfyBodyText(content: message.displayBody, singleLine: true)
@@ -280,6 +282,8 @@ private struct NtfyMessageItem: View {
                 .foregroundColor(.white)
                 .frame(width: 30, height: 30, alignment: .top)
         }
+        .opacity(isDimmed ? 0.65 : 1)
+        .animation(.easeInOut(duration: 0.18), value: isDimmed)
         .padding(.vertical, 6)
         .padding(.horizontal, 8)
         .background(
@@ -287,6 +291,7 @@ private struct NtfyMessageItem: View {
                 .fill(isSelected ? Color(nsColor: .secondarySystemFill) : .clear)
         )
         .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
     }
 }
 

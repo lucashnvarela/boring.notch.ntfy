@@ -117,6 +117,7 @@
 		66772C392FAE21D90090306E /* NtfyStateViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66772C322FAE21D90090306E /* NtfyStateViewModel.swift */; };
 		66772C3A2FAE21D90090306E /* NtfyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66772C342FAE21D90090306E /* NtfyView.swift */; };
 		B03293ED304C48C09F24D6B0 /* NtfyMessageActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F51CA7956B1F42F196BB23EF /* NtfyMessageActions.swift */; };
+		2A7CE6ED199A42D4B4EE8A55 /* NtfyBodyText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EB65A8C9C6B4E6F94222790 /* NtfyBodyText.swift */; };
 		66772C772FAE56910090306E /* ding.mp3 in Resources */ = {isa = PBXBuildFile; fileRef = 66772C762FAE56910090306E /* ding.mp3 */; };
 		66C7C4382F9CEE4C00F11857 /* NtfyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66C7C4362F9CEE4C00F11857 /* NtfyManager.swift */; };
 		86C714382F9CEE4C00F11857 /* NtfyReadSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86C714362F9CEE4C00F11857 /* NtfyReadSync.swift */; };
@@ -306,6 +307,7 @@
 		66772C322FAE21D90090306E /* NtfyStateViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyStateViewModel.swift; sourceTree = "<group>"; };
 		66772C342FAE21D90090306E /* NtfyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyView.swift; sourceTree = "<group>"; };
 		F51CA7956B1F42F196BB23EF /* NtfyMessageActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyMessageActions.swift; sourceTree = "<group>"; };
+		8EB65A8C9C6B4E6F94222790 /* NtfyBodyText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyBodyText.swift; sourceTree = "<group>"; };
 		66772C762FAE56910090306E /* ding.mp3 */ = {isa = PBXFileReference; lastKnownFileType = audio.mp3; path = ding.mp3; sourceTree = "<group>"; };
 		66C7C4362F9CEE4C00F11857 /* NtfyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyManager.swift; sourceTree = "<group>"; };
 		86C714362F9CEE4C00F11857 /* NtfyReadSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NtfyReadSync.swift; sourceTree = "<group>"; };
@@ -712,6 +714,7 @@
 			children = (
 				66772C342FAE21D90090306E /* NtfyView.swift */,
 				F51CA7956B1F42F196BB23EF /* NtfyMessageActions.swift */,
+				8EB65A8C9C6B4E6F94222790 /* NtfyBodyText.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -1077,6 +1080,7 @@
 				66772C392FAE21D90090306E /* NtfyStateViewModel.swift in Sources */,
 				66772C3A2FAE21D90090306E /* NtfyView.swift in Sources */,
 				B03293ED304C48C09F24D6B0 /* NtfyMessageActions.swift in Sources */,
+				2A7CE6ED199A42D4B4EE8A55 /* NtfyBodyText.swift in Sources */,
 				B1C448962C9712C4001F0858 /* ActionBar.swift in Sources */,
 				118EBE312E9717DB00D54B5A /* URL+SecurityScoped.swift in Sources */,
 				1132E5162E777C140068732D /* YouTubeMusicAuthentication.swift in Sources */,

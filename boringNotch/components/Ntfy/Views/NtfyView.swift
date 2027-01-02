@@ -271,10 +271,8 @@ private struct NtfyMessageItem: View {
                     .fontWeight(.medium)
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                Text(message.displayBody.trimmingCharacters(in: .newlines))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                NtfyBodyText(text: message.displayBody.trimmingCharacters(in: .newlines), singleLine: true)
+                    .equatable()
             }
             Spacer(minLength: 4)
             Text(message.time, style: .time)

@@ -12,22 +12,10 @@ struct NtfyMessageBody: View {
     @State private var result: String?
     @State private var actionTask: Task<Void, Never>?
 
-    private var linkedBody: AttributedString {
-        let text = NSMutableAttributedString(string: message.displayBody)
-        if let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) {
-            for match in detector.matches(in: message.displayBody, range: NSRange(location: 0, length: text.length)) {
-                guard let url = match.url, NtfyActionRequest.webURL(url.absoluteString) != nil else { continue }
-                text.addAttribute(.link, value: url, range: match.range)
-            }
-        }
-        return AttributedString(text)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(linkedBody)
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            NtfyBodyText(text: message.displayBody, singleLine: false)
+                .equatable()
                 .textSelection(.enabled)
             if !message.displayTags.isEmpty {
                 Text(verbatim: message.displayTags)
@@ -35,22 +23,16 @@ struct NtfyMessageBody: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
-            if let click = message.click, let url = NtfyActionRequest.webURL(click) {
-                Button("Open link") { openURL(url) }
+            if let url = message.standaloneClickURL, let host = url.host {
+                actionButton(host, icon: "arrow.up.right.square") { openURL(url) }
                     .help(url.absoluteString)
             }
             ForEach(Array(message.actions.enumerated()), id: \.offset) { _, action in
-                Button {
-                    perform(action)
-                } label: {
-                    Text(action.label)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .disabled(running || pendingRequest != nil || !supported(action))
-                .help(action.action == "broadcast"
-                      ? String(localized: "Android broadcast actions are unavailable on macOS.")
-                      : action.url ?? action.label)
+                actionButton(action.label, icon: action.systemImage) { perform(action) }
+                    .disabled(running || pendingRequest != nil || !supported(action))
+                    .help(action.action == "broadcast"
+                          ? String(localized: "Android broadcast actions are unavailable on macOS.")
+                          : action.url ?? action.label)
             }
             if let pendingRequest { requestConfirmation(pendingRequest) }
             if running { ProgressView().controlSize(.small) }
@@ -68,6 +50,22 @@ struct NtfyMessageBody: View {
             running = false
             result = nil
         }
+    }
+
+    private func actionButton(_ title: String, icon: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .frame(width: 14)
+                Text(verbatim: title)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.bordered)
     }
 
     private func supported(_ action: NtfyAction) -> Bool {
@@ -156,12 +154,32 @@ struct NtfyMessageBody: View {
     }
 }
 
+private extension NtfyAction {
+    var systemImage: String {
+        switch action {
+        case "view": "arrow.up.right.square"
+        case "copy": "doc.on.doc"
+        case "http": "paperplane"
+        case "broadcast": "antenna.radiowaves.left.and.right"
+        default: "questionmark.circle"
+        }
+    }
+}
+
+extension NtfyMessage {
+    var standaloneClickURL: URL? {
+        guard let url = NtfyActionRequest.webURL(click) else { return nil }
+        // Keep the publisher's label and clear-on-success behavior for matching view actions.
+        return actions.contains { $0.action == "view" && NtfyActionRequest.webURL($0.url) == url } ? nil : url
+    }
+}
+
 private struct NtfyPendingRequest {
     let action: NtfyAction
     let request: URLRequest
 }
 
-private enum NtfyActionRequest {
+enum NtfyActionRequest {
     static func webURL(_ raw: String?) -> URL? {
         guard let raw, let components = URLComponents(string: raw),
               let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),

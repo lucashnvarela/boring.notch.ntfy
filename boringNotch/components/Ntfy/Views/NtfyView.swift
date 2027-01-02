@@ -298,7 +298,7 @@ private struct NtfyMessageItem: View {
                 .frame(width: 3)
                 .cornerRadius(1.5)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                HStack(alignment: .center, spacing: 4) {
                     Text(message.displayTitle ?? message.topic)
                         .font(.callout)
                         .fontWeight(message.isRead ? .regular : .medium)

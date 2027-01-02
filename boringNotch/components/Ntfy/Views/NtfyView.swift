@@ -275,17 +275,10 @@ private struct NtfyMessageItem: View {
                     .equatable()
             }
             Spacer(minLength: 4)
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(message.time, style: .time)
-                    .foregroundStyle(.white)
-                if !message.actions.isEmpty || message.standaloneClickURL != nil {
-                    Image(systemName: "bolt.fill")
-                        .foregroundStyle(.secondary)
-                        .help("Message actions")
-                }
-            }
-            .font(.caption)
-            .frame(width: 30, height: 30, alignment: .topTrailing)
+            Text(message.time, style: .time)
+                .font(.caption)
+                .foregroundColor(.white)
+                .frame(width: 30, height: 30, alignment: .top)
         }
         .padding(.vertical, 6)
         .padding(.horizontal, 8)

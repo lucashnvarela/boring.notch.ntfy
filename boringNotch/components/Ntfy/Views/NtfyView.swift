@@ -281,7 +281,7 @@ private struct NtfyMessagesList: View {
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .center)
         .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
     }
 }
 

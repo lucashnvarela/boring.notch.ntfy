@@ -2,24 +2,31 @@ import AppKit
 import SwiftUI
 
 struct NtfyBodyText: View, Equatable {
-    let text: String
+    let content: NtfyBody
     let singleLine: Bool
 
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
     var body: some View {
-        if let linkedText {
-            LinkedText(text: linkedText, singleLine: singleLine)
-        } else {
-            Text(verbatim: text)
-                .font(singleLine ? .caption : .callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(singleLine ? 1 : nil)
+        switch content {
+        case .plain(let body):
+            let text = singleLine ? body.trimmingCharacters(in: .newlines) : body
+            if let linkedText = linkedText(text) {
+                LinkedText(text: linkedText, singleLine: singleLine)
+            } else {
+                Text(verbatim: text)
+                    .font(singleLine ? .caption : .callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(singleLine ? 1 : nil)
+            }
+        case .markdown(let body, let prefix):
+            LinkedText(text: NtfyMarkdown.render(body, prefix: prefix, singleLine: singleLine),
+                       singleLine: singleLine)
         }
     }
 
     // Replace from the end so detector ranges still refer to the original UTF-16 offsets.
-    var linkedText: NSAttributedString? {
+    private func linkedText(_ text: String) -> NSAttributedString? {
         guard let detector = Self.detector else { return nil }
         let range = NSRange(text.startIndex..., in: text)
         let matches = detector.matches(in: text, range: range)

@@ -61,6 +61,22 @@ struct NtfyAction: Codable, Equatable, Sendable {
     let clear: Bool?
 }
 
+enum NtfyBody: Equatable, Sendable {
+    case plain(String)
+    case markdown(AttributedString, prefix: String)
+
+    init(_ text: String, contentType: String?, prefix: String) {
+        let mediaType = contentType?.prefix { $0 != ";" }.trimmingCharacters(in: .whitespacesAndNewlines)
+        if mediaType?.lowercased() == "text/markdown",
+           let parsed = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .full)) {
+            // Keep the tag prefix outside the parser so it cannot break headings or lists.
+            self = .markdown(parsed, prefix: prefix)
+        } else {
+            self = .plain(prefix + NtfyEmoji.expand(text))
+        }
+    }
+}
+
 struct NtfyMessage: Identifiable, Codable, Equatable {
     let id: String
     let sequenceID: String?
@@ -68,9 +84,10 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     // Archive the publisher's text so restoring history never adds a second prefix.
     private let title: String?
     private let body: String
+    private let contentType: String?
     let tags: [String]?
     let displayTitle: String?
-    let displayBody: String
+    let displayBody: NtfyBody
     let displayTags: String
     let time: Date
     let priority: NtfyMessagePriority
@@ -85,6 +102,7 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
         case id, topic, title, tags, time, priority, event, click, actions
         case sequenceID = "sequence_id"
         case body = "message"
+        case contentType = "content_type"
     }
 
     init(from decoder: Decoder) throws {
@@ -94,16 +112,16 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
         topic = try c.decode(String.self, forKey: .topic)
         title = try c.decodeIfPresent(String.self, forKey: .title)
         body = try c.decodeIfPresent(String.self, forKey: .body) ?? ""
+        contentType = try? c.decode(String.self, forKey: .contentType)
         tags = try? c.decode([String].self, forKey: .tags)
         let (prefix, hashtags) = NtfyEmoji.formatTags(tags)
         displayTags = hashtags
         if let title, !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             displayTitle = prefix + NtfyEmoji.expand(title)
-            displayBody = NtfyEmoji.expand(body)
         } else {
             displayTitle = nil
-            displayBody = prefix + NtfyEmoji.expand(body)
         }
+        displayBody = NtfyBody(body, contentType: contentType, prefix: displayTitle == nil ? prefix : "")
         time = Date(timeIntervalSince1970: try c.decode(TimeInterval.self, forKey: .time))
         priority = try c.decodeIfPresent(NtfyMessagePriority.self, forKey: .priority) ?? .medium
         event = try c.decode(NtfyMessageEvent.self, forKey: .event)
@@ -121,7 +139,7 @@ struct NtfyMessage: Identifiable, Codable, Equatable {
     }
 }
 
-private enum NtfyEmoji {
+enum NtfyEmoji {
     // GitHub gemoji aliases from ntfy's scripts/emoji.json, bundled for offline use.
     private static let aliases: [String: String] = {
         guard let url = Bundle.main.url(forResource: "NtfyEmoji", withExtension: "json"),

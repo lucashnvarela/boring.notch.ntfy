@@ -14,7 +14,7 @@ struct NtfyMessageBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            NtfyBodyText(text: message.displayBody, singleLine: false)
+            NtfyBodyText(content: message.displayBody, singleLine: false)
                 .equatable()
                 .textSelection(.enabled)
             if !message.displayTags.isEmpty {
